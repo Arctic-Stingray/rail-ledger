@@ -247,6 +247,47 @@
     return { count: outstanding.length, units, total, deposits, balance: Math.max(0, total - deposits), overdue };
   }
 
+  /* ---------- pre-order reminders (v3.11) ---------- */
+  // Open pre-orders whose expected delivery is past (late) or within `days` days (soon).
+  function preorderReminders(preorders, today, days) {
+    const win = Math.max(0, Math.floor(num(days)));
+    const late = [], soon = [];
+    for (const p of live(preorders)) {
+      if (!OUTSTANDING.includes(p.status || 'Ordered') || !isDate(p.expectedDelivery)) continue;
+      const d = daysBetween(today, p.expectedDelivery);
+      if (d < 0) late.push({ record: p, days: d });
+      else if (d <= win) soon.push({ record: p, days: d });
+    }
+    const by = (a, b) => a.days - b.days || String(a.record.name || '').localeCompare(String(b.record.name || ''));
+    return { late: late.sort(by), soon: soon.sort(by) };
+  }
+  function icsText(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
+  function icsFold(line) { // RFC 5545: lines over 75 octets are folded
+    const out = []; let cur = '';
+    for (const ch of line) { const n = new TextEncoder().encode(ch).length; if (new TextEncoder().encode(cur).length + n > (out.length ? 74 : 75)) { out.push(cur); cur = ''; } cur += ch; }
+    out.push(cur); return out.join('\r\n ');
+  }
+  // Calendar file: one all-day event per open pre-order on its expected delivery date,
+  // with an alert at 9 AM `days` days before and another at 9 AM on the day. Dates before `today` are skipped.
+  function preorderICS(preorders, days, today, stampMs) {
+    const d = Math.max(0, Math.floor(num(days)));
+    const stamp = new Date(stampMs || Date.now()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const list = live(preorders).filter(p => OUTSTANDING.includes(p.status || 'Ordered') && isDate(p.expectedDelivery) && (!isDate(today) || p.expectedDelivery >= today));
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rail Ledger//Pre-orders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+    const alarm = (trigger, text) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + trigger, 'DESCRIPTION:' + icsText(text), 'END:VALARM'];
+    for (const p of list) {
+      const start = p.expectedDelivery.replace(/-/g, ''), end = fmtDate(new Date(parseDate(p.expectedDelivery).getTime() + 86400000)).replace(/-/g, '');
+      const desc = [[p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' '), p.vendor ? 'Vendor: ' + p.vendor : '', p.dateOrdered ? 'Ordered: ' + p.dateOrdered : '', 'Status: ' + (p.status || 'Ordered'), p.notes || ''].filter(Boolean).join('\n');
+      lines.push('BEGIN:VEVENT', 'UID:preorder-' + p.id + '@rail-ledger', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + start, 'DTEND;VALUE=DATE:' + end,
+        'SUMMARY:' + icsText('Pre-order due: ' + (p.name || 'Model')), 'DESCRIPTION:' + icsText(desc), 'TRANSP:TRANSPARENT');
+      const u = safeUrl(p.url); if (u) lines.push('URL:' + u);
+      if (d > 0) lines.push(...alarm('-P' + (d - 1) + 'DT15H', (p.name || 'Pre-order') + ' is due in ' + d + ' day' + (d === 1 ? '' : 's')));
+      lines.push(...alarm('PT9H', (p.name || 'Pre-order') + ' is due today'), 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return { count: list.length, text: lines.map(icsFold).join('\r\n') + '\r\n' };
+  }
+
   function findDuplicates(items, probe, ignoreId) {
     const code = (probe.productCode || '').trim().toLowerCase();
     const maker = (probe.manufacturer || '').trim().toLowerCase();
@@ -525,7 +566,7 @@
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
-    insuranceReport, summaryBy, preorderSummary, findDuplicates,
+    insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
     LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,

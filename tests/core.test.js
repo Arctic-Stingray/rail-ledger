@@ -351,3 +351,26 @@ test('3.9: custom report picks columns, filters, sorts and totals money', () => 
   const csv = C.customReportCSV(r);
   assert.ok(csv.startsWith('Name,Quantity,Purchase price,Total paid (price × qty)\r\nGP35,2,100,200\r\n'));
 });
+
+test('preorderReminders: soon within window, late if past, ignores closed/undated', () => {
+  const po = [{ id: 'a', name: 'A', expectedDelivery: '2026-12-25' }, { id: 'b', name: 'B', expectedDelivery: '2026-12-01', status: 'Delayed' },
+    { id: 'c', name: 'C', expectedDelivery: '2027-06-01' }, { id: 'd', name: 'D', expectedDelivery: '2026-12-22', status: 'Received' }, { id: 'e', name: 'E' },
+    { id: 'f', name: 'F', expectedDelivery: '2026-12-21', deleted: true }];
+  const r = C.preorderReminders(po, '2026-12-20', 7);
+  assert.deepEqual(r.soon.map(x => [x.record.id, x.days]), [['a', 5]]);
+  assert.deepEqual(r.late.map(x => [x.record.id, x.days]), [['b', -19]]);
+  assert.equal(C.preorderReminders(po, '2026-12-20', 0).soon.length, 0);
+});
+
+test('preorderICS: future open orders only, escaped, alerts N days before and on the day', () => {
+  const po = [{ id: 'a', name: 'GP35, PRR; #2', expectedDelivery: '2026-12-31', status: 'Shipped' }, { id: 'b', name: 'Late', expectedDelivery: '2026-12-01' }, { id: 'c', name: 'Done', expectedDelivery: '2027-01-05', status: 'Cancelled' }];
+  const ics = C.preorderICS(po, 7, '2026-12-20', Date.UTC(2026, 11, 20));
+  assert.equal(ics.count, 1);
+  assert.match(ics.text, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101/);
+  assert.match(ics.text, /SUMMARY:Pre-order due: GP35\\, PRR\\; #2/);
+  assert.match(ics.text, /TRIGGER:-P6DT15H/);
+  assert.match(ics.text, /TRIGGER:PT9H/);
+  assert.match(ics.text, /UID:preorder-a@rail-ledger/);
+  assert.ok(ics.text.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75));
+  assert.ok(!/TRIGGER:-P/.test(C.preorderICS(po, 0, '2026-12-20').text));
+});

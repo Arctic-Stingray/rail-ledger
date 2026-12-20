@@ -189,3 +189,11 @@ label.inline input { width: auto; min-height: 0; }
 .ctable th, .ctable td { padding: 7px 9px; }
 .ctable td:first-child { min-width: 200px; }
 .ctable { font-size: .92rem; }
+/* v3.11 pre-order reminders */
+.remind { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; }
+.remind-h { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.remind p { margin: 8px 0 2px; font-size: .9rem; }
+.remind ul { margin: 0; padding-left: 20px; }
+.remind li { margin: 3px 0; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--brand); text-decoration: underline; cursor: pointer; }
+@media print { .remind { display: none; } }

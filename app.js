@@ -16,7 +16,7 @@
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
   let data = C.withAssetIds(C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData()))));
-  let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
+  let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, poRemindDays: 7, poRemindHidden: '', folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
 
@@ -506,6 +506,28 @@
   }
 
   /* ---------------- pre-orders ---------------- */
+  function remindDays() { const n = Math.floor(C.num(settings.poRemindDays)); return n >= 0 ? Math.min(n, 365) : 7; }
+  function reminderBanner() {
+    const td = today(); if (settings.poRemindHidden === td) return '';
+    const r = C.preorderReminders(data.preorders, td, remindDays());
+    if (!r.late.length && !r.soon.length) return '';
+    const when = d => d === 0 ? 'today' : d === 1 ? 'tomorrow' : 'in ' + d + ' days';
+    const li = (x, late) => '<li><button class="linkish" data-action="edit-preorder" data-id="' + esc(x.record.id) + '">' + esc(x.record.name || 'Pre-order') + '</button> <span class="muted">' + esc([x.record.vendor, x.record.expectedDelivery].filter(Boolean).join(' · ')) + '</span> ' + (late ? '<span class="tag bad">' + (-x.days) + 'd late</span>' : '<span class="tag warn">' + when(x.days) + '</span>') + '</li>';
+    return '<div class="remind" role="region" aria-label="Pre-order reminders"><div class="remind-h"><b>📦 Pre-order reminders</b><span class="spacer"></span>' +
+      (ui.view !== 'preorders' ? '<button class="btn small" data-action="nav" data-view="preorders">Open pre-orders</button>' : '') +
+      '<button class="btn small" data-action="po-remind-hide">Hide until tomorrow</button></div>' +
+      (r.soon.length ? '<p>Arriving soon:</p><ul>' + r.soon.map(x => li(x, false)).join('') + '</ul>' : '') +
+      (r.late.length ? '<p>Past the expected date. Check with the vendor, then mark it Received or change the date:</p><ul>' + r.late.map(x => li(x, true)).join('') + '</ul>' : '') + '</div>';
+  }
+  function calendarExport(id) {
+    const td = today(), list = id ? [find('preorders', id)].filter(Boolean) : data.preorders;
+    const ics = C.preorderICS(list, remindDays(), td);
+    if (!ics.count) { toast(id ? 'This pre-order needs a future expected delivery date first' : 'No open pre-orders with a future expected delivery date'); return; }
+    const p = id ? list[0] : null;
+    const name = p ? 'Pre-order ' + String(p.name || 'model').replace(/[^\w .-]+/g, ' ').trim().slice(0, 40) + '.ics' : 'Rail Ledger pre-orders.ics';
+    download(name, ics.text, 'text/calendar;charset=utf-8');
+    toast('Calendar file made for ' + ics.count + ' pre-order' + (ics.count === 1 ? '' : 's') + '. Open it to add to Calendar.');
+  }
   function viewPreorders() {
     const all = C.live(data.preorders), td = today(), s = C.preorderSummary(all, td);
     let list = all.slice();
@@ -517,10 +539,10 @@
       let eta = esc(p.expectedDelivery || '');
       if (open && C.isDate(p.expectedDelivery)) { const d = C.daysBetween(td, p.expectedDelivery); eta += d < 0 ? ' <span class="tag bad">' + (-d) + 'd late</span>' : d <= 30 ? ' <span class="tag warn">in ' + d + 'd</span>' : ''; }
       const own = C.findDuplicates(data.items, p).length ? ' <span class="tag warn" title="You already own this product code">already own</span>' : '';
-      return '<tr><td><b>' + esc(p.name) + '</b>' + own + '<div class="muted">' + esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + (p.url ? '<div>' + linkTag(p.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * q) + (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : '') + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + eta + '</td><td><span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span></td><td><div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div></td></tr>';
+      return '<tr><td><b>' + esc(p.name) + '</b>' + own + '<div class="muted">' + esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + (p.url ? '<div>' + linkTag(p.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * q) + (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : '') + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + eta + '</td><td><span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span></td><td><div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + (open && C.isDate(p.expectedDelivery) && p.expectedDelivery >= td ? '<button class="btn small" data-action="po-calendar" data-id="' + esc(p.id) + '" aria-label="Add to Calendar" title="Add to Calendar">📅</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div></td></tr>';
     }).join('');
     return '<div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders (' + s.units + ' units)</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total on order</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance still to pay</span></div><div class="stat"><b class="' + (s.overdue ? 'bad' : '') + '">' + s.overdue + '</b><span>Past expected date</span></div></div>' +
-      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><span class="spacer"></span><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
+      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><span class="spacer"></span><button class="btn" data-action="po-calendar" title="Calendar events with an alert ' + remindDays() + ' days before each expected delivery">📅 Add to Calendar</button><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
       (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Cost</th><th>Ordered</th><th>Expected</th><th>Status</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">No pre-orders here yet.</div>');
   }
   function preorderFormHtml(p) {
@@ -684,7 +706,7 @@
       (configured ? '<button class="btn primary" data-action="sync-now">' + (settings.signedIn ? 'Sync now' : 'Sign in with Google') + '</button>' + (settings.signedIn ? '<button class="btn" data-action="sign-out">Sign out on this device</button>' : '') : '<div class="hint">Google sync is not set up yet. Add your Client ID to <code>config.js</code> (README, step 1). Everything still works on this device in the meantime.</div>') + '</div>' +
       '<p class="muted">Data is stored as <code>collection.json</code> plus photos in the Drive folder “' + esc(CFG.driveFolderName || 'Rail Ledger Collection') + '”. ' + (settings.folderId ? 'Folder ID: <code>' + esc(settings.folderId) + '</code>' : '') + '</p>' +
       '<form data-form="folder" class="grid"><div class="wide"><label for="folderlink">Using a shared collection? Paste the Drive folder link or ID</label><input id="folderlink" name="folder" placeholder="https://drive.google.com/drive/folders/…" value=""></div><div><button class="btn" type="submit">Use this folder</button></div></form>' +
-      '<h3 class="section">Preferences</h3><form data-form="prefs" class="grid">' + fld('currency', 'Currency symbol', settings.currency) + fld('highValue', 'High-value threshold (each)', settings.highValue, { type: 'number', min: 0, step: '1' }) + '<div><button class="btn" type="submit">Save</button></div></form>' +
+      '<h3 class="section">Preferences</h3><form data-form="prefs" class="grid">' + fld('currency', 'Currency symbol', settings.currency) + fld('highValue', 'High-value threshold (each)', settings.highValue, { type: 'number', min: 0, step: '1' }) + fld('poRemindDays', 'Pre-order reminder: days before expected delivery', remindDays(), { type: 'number', min: 0, max: 365, step: '1' }) + '<div><button class="btn" type="submit">Save</button></div></form>' +
       '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered in the model, pre-order and wish list forms. Changes sync to your other devices.</p><div class="row">' +
       C.PICK_LISTS.map(([k, label]) => '<button class="btn" data-action="pick-manage" data-list="' + k + '">' + esc(label) + ' (' + C.listValues(data, k).length + ')</button>').join('') + '</div>' +
       '<h3 class="section">Import and export</h3><div class="row">' +
@@ -937,7 +959,7 @@
     const v = VIEWS.find(x => x[0] === ui.view) || VIEWS[0];
     $('#title').textContent = v[2];
     const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings, shop: viewShop, labels: viewLabels }[ui.view]();
-    $('#main').innerHTML = html;
+    $('#main').innerHTML = reminderBanner() + html;
     if (ui.view === 'collection') renderResults();
     if (ui.view === 'shop') renderShop();
     if (ui.view === 'reports' && ui.report === 'custom') renderCustom();
@@ -978,6 +1000,8 @@
     'photo-view'(el) { photoURL({ id: el.dataset.pid, driveId: el.dataset.drive }).then(u => { if (u) lightbox(u); }); },
     'photo-remove'(el) { if (!ui.draft) return; ui.draft.photos.splice(+el.dataset.idx, 1); $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); },
     'add-preorder'() { editPreorder(null); },
+    'po-calendar'(el) { calendarExport(el.dataset.id || ''); },
+    'po-remind-hide'() { settings.poRemindHidden = today(); saveSettings(); render(); toast('Reminders hidden until tomorrow'); },
     'edit-preorder'(el) { editPreorder(el.dataset.id); },
     'delete-preorder'(el) { const p = find('preorders', el.dataset.id); if (p && confirm('Delete the pre-order for “' + p.name + '”?')) { remove('preorders', p.id); render(); } },
     'receive-preorder'(el) {
@@ -1131,7 +1155,7 @@
       const f = formValues(form), clamp = x => Math.max(-0.5, Math.min(0.5, C.num(x)));
       settings.labelNudgeX = clamp(f.labelNudgeX); settings.labelNudgeY = clamp(f.labelNudgeY); saveSettings(); renderLabelSide(); toast('Alignment saved on this device');
     } else if (kind === 'prefs') {
-      const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); saveSettings(); render(); toast('Saved');
+      const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); settings.poRemindDays = Math.min(365, Math.max(0, Math.floor(C.num(f.poRemindDays)))); saveSettings(); render(); toast('Saved');
     } else if (kind === 'folder') {
       const raw = (formValues(form).folder || '').trim(); if (!raw) return;
       const m = raw.match(/folders\/([A-Za-z0-9_-]+)/) || raw.match(/[?&]id=([A-Za-z0-9_-]+)/) || raw.match(/^([A-Za-z0-9_-]{10,})$/);
