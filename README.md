@@ -47,30 +47,31 @@ The host only serves the app's code. Your collection data never goes there; it l
 
 **App address: <https://arctic-stingray.github.io/rail-ledger/>**
 
-Open that address on each device, install it, then sign in. Use the installed app from then on, not a browser tab.
+Open that address on each device, install it, then sign in inside the installed app. Installed, it opens from its own icon, works offline, and Safari will not clear its data.
 
-**iPad**
+**The app helps you install.** In a browser tab it shows a **📲 Install Rail Ledger on this Mac** (or iPad, or iPhone) bar. On Chrome or Edge, **Install** installs it in one click. On Safari, **Show me how** gives the steps for that device. To set up another device, go to **Settings ▸ Install on your devices**: it has **📋 Copy link**, **✉️ Send link** and a QR code to scan with an iPad or iPhone camera.
 
-1. Open the address in **Safari** (other browsers on iPad cannot install it).
-2. Tap the **Share** button (a square with an up arrow). On newer iPads it may be inside the **•••** menu.
+**iPad or iPhone**
+
+1. Open the address in **Safari** (other browsers cannot install it).
+2. Tap the **Share** button (a square with an up arrow). If you don't see it, tap **•••** first.
 3. Scroll down, tap **Add to Home Screen**, then **Add**.
-4. Open Rail Ledger from the new Home Screen icon. Installing matters on iPad: Safari can clear data for sites that are not installed after a few weeks unused.
+4. Open Rail Ledger from the new Home Screen icon from now on.
 
 **Mac, Safari** (macOS Sonoma or later)
 
 1. Open the address in Safari.
-2. Choose **File ▸ Add to Dock**, then click **Add**.
+2. Choose **File ▸ Add to Dock…**, then click **Add**.
 3. Open Rail Ledger from the Dock or Launchpad.
 
 **Mac, Chrome or Edge**
 
-1. Open the address.
-2. Click the install icon at the right end of the address bar (a monitor with a down arrow), then **Install**.
-3. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
+1. Open the address and click **Install** on the install bar, or the install icon at the right end of the address bar.
+2. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
 
 **First sign-in (on each device)**
 
-1. In the installed app, go to **Settings ▸ Sign in with Google** and choose your Google account.
+1. In the installed app, go to **Settings ▸ Sign in with Google** and choose your Google account. The installed app keeps its own sign-in, separate from the browser.
 2. Google shows "Google hasn't verified this app". That is expected for this private app: tap **Advanced**, then **Go to Rail Ledger**.
 3. Allow Drive access. The app finds or creates the Drive folder **Rail Ledger Collection** and syncs.
 
@@ -90,6 +91,10 @@ Records merge per item, and the most recent edit wins. If two people edit the **
 - **Asset ID (3.8)** is given automatically when a model is saved: INV-00001, INV-00002 and so on, continuing from the highest number ever used (deleted models' numbers are not reused). If two devices give out the same number while offline, the model added first keeps it and the other moves to the next free number at the next sync.
 - **Custom report (3.9, Reports tab):** tick any model fields to make them columns (plus totals × quantity and next service date). Filter by text, type, scale and location; tap a heading to sort. Money columns and quantity get a total row. Print / save PDF prints just the table; Export CSV saves it for Excel. The ticked columns and sort are remembered on each device.
 - **Cards or table (3.10, Collection):** switch with ▦ Cards / ☰ Table. The table uses the same search, type and scale filters; ☰ Columns picks its columns from the same list as the Custom report; tap a heading to sort and a row to open the model. The view, columns and sort are remembered on each device.
+- **Service checklist (3.12):** **🔧 Log service** (Service page or inside a model) offers 17 jobs with tips in five groups. Locomotives get motor, gear, pickup and DCC jobs; cars get **Check car weight**. Each model shows **Last done, by task**.
+- **Car weight (3.13–3.15):** enter car body length (inches) and actual weight (oz) to compare with NMRA RP-20.1 (HO: 1 oz + 0.5 oz per inch). The range shows as low – target – high, ±2% by default (**Settings ▸ Car weight table**, per device); green when within range, red when light or heavy.
+- **Install helper (3.16):** a bar in browser tabs offers one-click **Install** on Chrome/Edge or **Show me how** on Safari. **Settings ▸ Install on your devices** has the address, Copy/Send link and a QR code.
+- **iPhone layout (3.17):** a bottom tab bar with Collection, Shop check, Pre-orders and Service; **☰ More** opens Wish list, Reports, Labels and Settings.
 - Value fields (price, current value, replacement value) are **per unit**. Reports multiply by quantity.
 - Photos are resized to 1600 px JPEGs (a few hundred KB each) so Drive and the iPad stay fast.
 - **QR labels (Labels tab):** print labels for storage boxes and shelves (one per Storage location value; scanning lists what is inside) or for individual models (scanning opens the model). They fit 1" × 2⅝" address labels, 30 per sheet: Avery 5160 (laser), 8160 or 18660 (inkjet). Tap the first empty position to use a partly used sheet. ✎ renames a box or shelf (it moves its models to the new name, so reprint that label) and ✕ deletes it (its models stay, with no location). Boxes you save before putting anything in them are kept and synced to your other devices, and they are offered in the model form's Storage location box. Print from the Mac at 100% scale, US Letter, headers and footers off. If the print lands a little off, print a test with outlines on plain paper and set **Printer alignment**. QR codes are made on the device; nothing is sent anywhere.

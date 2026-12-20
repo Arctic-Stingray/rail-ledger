@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.16. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.17. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -8,34 +8,33 @@ Rail Ledger keeps our model railroad collection, pre-orders, wish list, service 
 
 **App address: <https://arctic-stingray.github.io/rail-ledger/>**
 
-Open that address on each device, install it, then sign in. Use the installed app from then on, not a browser tab.
+Open that address on each device, install it, then sign in inside the installed app. Installed, it opens from its own icon, works offline, and Safari will not clear its data.
 
-**iPad**
+**The app helps you install.** In a browser tab it shows a **📲 Install Rail Ledger on this Mac** (or iPad, or iPhone) bar. On Chrome or Edge, tap **Install** for a one-click install. On Safari, tap **Show me how** for the steps for that device. **Not now** hides the bar for 30 days, and **Don’t show again** hides it for good.
 
-1. Open the address in **Safari** (other browsers on iPad cannot install it).
-2. Tap the **Share** button (a square with an up arrow). On newer iPads it may be inside the **•••** menu.
+**Setting up another device.** Go to **Settings ▸ Install on your devices**. It shows the app address with **📋 Copy link**, **✉️ Send link** and a QR code. Scan the QR code with the iPad or iPhone camera to open the address there. **Steps for** shows the steps for Mac, iPad or iPhone.
+
+**iPad or iPhone**
+
+1. Open the address in **Safari** (other browsers cannot install it).
+2. Tap the **Share** button (a square with an up arrow). If you don’t see it, tap **•••** first.
 3. Scroll down, tap **Add to Home Screen**, then **Add**.
-4. Open Rail Ledger from the new Home Screen icon. Installing matters on iPad: Safari can clear data for sites that are not installed after a few weeks unused.
+4. Open Rail Ledger from the new Home Screen icon from now on.
 
 **Mac, Safari** (macOS Sonoma or later)
 
 1. Open the address in Safari.
-2. Choose **File ▸ Add to Dock**, then click **Add**.
+2. Choose **File ▸ Add to Dock…**, then click **Add**.
 3. Open Rail Ledger from the Dock or Launchpad.
 
 **Mac, Chrome or Edge**
 
-1. Open the address.
-2. Click the install icon at the right end of the address bar (a monitor with a down arrow), then **Install**.
-3. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
+1. Open the address and click **Install** on the install bar, or click the install icon at the right end of the address bar.
+2. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
 
-**First sign-in (on each device)**
+**Then sign in** on each device, as described in the next section. The installed app keeps its own sign-in, separate from the browser, so you sign in once more inside it.
 
-1. In the installed app, go to **Settings ▸ Sign in with Google** and choose your Google account.
-2. Google shows "Google hasn't verified this app". That is expected for this private app: tap **Advanced**, then **Go to Rail Ledger**.
-3. Allow Drive access. The app finds or creates the Drive folder **Rail Ledger Collection** and syncs.
-
-The menu on the left has eight sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Reports**, **Labels** and **Settings**. The status chip at the top right shows the sync state and has a **Sync** button.
+**Finding your way around.** On the Mac and iPad, the menu on the left has eight sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Reports**, **Labels** and **Settings**. On an iPhone, a tab bar at the bottom shows Collection, Shop check, Pre-orders and Service, and **☰ More** opens Wish list, Reports, Labels and Settings. The status chip at the top right shows the sync state and has a **Sync** button.
 
 **Updates install themselves.** The version number shows under the logo in the menu. While the app is open it checks for a new version every minute and when you tap Sync. When one arrives, an **Update available. Tap to reload** bar appears: tap it. You can also check by hand under **Settings ▸ About ▸ Check for updates**.
 
@@ -77,6 +76,16 @@ This is the list of everything you own.
 - **Duplicate warning:** if you type a product code you already own, the form shows “You already own…”.
 - Prices and values are **per unit**. Reports multiply by quantity.
 
+### Car weight
+
+For freight and passenger cars, the app compares the weight with the NMRA recommendation (RP-20.1). In HO that is 1 oz plus 0.5 oz per inch of body length.
+
+1. Open the car, tap **Edit**, and fill in **Car body length (inches)** and **Actual weight (oz)** under **Car weight (NMRA)**. The scale must be set too.
+2. The car shows the recommended weight and the allowed range as low – target – high.
+3. A green **✓ within range** tag means it is fine. A red tag says how many ounces **light** (add weight low in the car) or **heavy** (extra drag) it is.
+
+The range is ±2% by default. Change it under **Settings ▸ Car weight table (NMRA) ▸ Allowed range ± (percent)**, or use **Reset to default**. That setting is per device. The same section lists the starting weight and weight per inch for each scale.
+
 ### Scan
 
 **📷 Scan** on the Collection page opens the camera.
@@ -110,11 +119,12 @@ Models you might buy.
 
 ### Service
 
-The maintenance schedule for your models.
+The maintenance schedule and a checklist of service jobs for each model.
 
-- To schedule a model, open it, tap **Edit** and set **Service every (months)**.
-- The Service page lists what is overdue or coming up. Tap **Serviced today** when you finish one.
-- To log work in detail, open the model, type a note under **Add service entry** (for example “Cleaned wheels, oiled gearbox”) and tap **Add entry**.
+- **Schedule:** open a model, tap **Edit** and set **Service every (months)**. The Service page lists what is overdue or coming up, and the menu shows a count of overdue models.
+- **Log service:** tap **🔧 Log service** on a Service page row, or scroll to **Log service** inside a model. Tick the jobs you did, add a note if you like, and tap **Save service entry**.
+- **The checklist** has 17 jobs in five groups: wheels and trucks, couplers, drive, electrical, and general. Each job has a short tip under it. Locomotives get the motor, gear, pickup and DCC jobs. Cars get **Check car weight** instead.
+- **Last done, by task:** inside each model, this list shows the date each job was last done. The model’s service log lists every entry, and **✕** deletes one.
 
 ### Reports
 
@@ -144,7 +154,10 @@ A box’s identity is its location name, so a renamed box needs a new label.
 - **Google Drive:** sign in, **Sync now**, sign out, and the shared-folder box.
 - **Preferences:** **Currency symbol**, **High-value threshold (each)** for the insurance report, and the pre-order reminder days. These are per device.
 - **Drop-down lists:** one button per list (Manufacturer, Railroad, Era, Vendor, Condition, decoder brand and type, and others). Open one to add or delete values. Changes sync to both devices. Old models that use a deleted value keep it.
-- **Import and export** (next section) and **About**, with the version and **Check for updates**.
+- **Import and export** (next section).
+- **Car weight table (NMRA):** the weight rules for each scale and the allowed ± range.
+- **About:** the version number and **Check for updates**.
+- **Install on your devices:** the app address, copy and send buttons, the QR code and install steps (see the install section above).
 
 ## Import, export and backup
 
@@ -179,7 +192,7 @@ The app’s code lives in the GitHub repository [Arctic-Stingray/rail-ledger](ht
 
 1. On the Mac, open the [upload page](https://github.com/Arctic-Stingray/rail-ledger/upload/main) for the repository.
 2. Drag in only the changed files, keeping the same names. Files in the `icons` or `lib` folders go in those folders.
-3. Every release must include a new `version.js` with a higher number (for example 3.11 to 3.12). That number drives the update check and the offline cache.
+3. Every release must include a new `version.js` with a higher number (for example 3.17 to 3.18). That number drives the update check and the offline cache.
 4. Tap **Commit changes**. GitHub Pages republishes within a few minutes, and its own cache can add up to about 10 more.
 5. Each device shows **Update available. Tap to reload** within a minute of seeing the new version. On iPad, if it does not, close and reopen the app twice.
 
