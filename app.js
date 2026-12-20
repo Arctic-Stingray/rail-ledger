@@ -1045,7 +1045,14 @@
   function renderNav() {
     const openPO = C.preorderSummary(data.preorders, today()).count, overdue = serviceList().filter(x => x.d.overdue).length;
     const badge = { preorders: openPO, service: overdue };
-    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48"><span>Rail Ledger<span class="ver">Version ' + esc(APP_VERSION) + '</span></span></div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('');
+    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48"><span>Rail Ledger<span class="ver">Version ' + esc(APP_VERSION) + '</span></span></div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (PHONE_MORE.includes(v[0]) ? ' class="nav-extra"' : '') + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('') +
+      '<button data-action="nav-more" class="nav-more"' + (PHONE_MORE.includes(ui.view) ? ' aria-current="page"' : '') + '><span aria-hidden="true">☰</span><span>More</span></button>';
+  }
+  // v3.17: on phones the bottom bar has room for 4 tabs + More; these views move into the More menu there.
+  const PHONE_MORE = ['wishlist', 'reports', 'labels', 'settings'];
+  function showMoreMenu() {
+    const items = VIEWS.filter(v => PHONE_MORE.includes(v[0]));
+    openDialog('More', '<div class="dlg-body"><div class="moremenu">' + items.map(v => '<button class="btn' + (ui.view === v[0] ? ' primary' : '') + '" data-action="more-go" data-view="' + v[0] + '"><span aria-hidden="true">' + v[1] + '</span> ' + esc(v[2]) + '</button>').join('') + '</div></div>');
   }
   function render() {
     renderNav();
@@ -1070,6 +1077,8 @@
 
   /* ---------------- events ---------------- */
   const actions = {
+    'nav-more'() { showMoreMenu(); },
+    'more-go'(el) { dlg.close(); actions.nav(el); },
     nav(el) { ui.view = el.dataset.view; render(); window.scrollTo(0, 0); if (ui.view === 'shop') { const q = $('#shopq'); if (q) q.focus(); } },
     scan() { openScanner(); },
     'label-item'(el) { ui.labels.kind = 'item'; ui.labels.sel.item.add(el.dataset.id); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); toast('Added to the labels to print'); },

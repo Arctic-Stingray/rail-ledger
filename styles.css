@@ -101,6 +101,14 @@ legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
   #content { padding: calc(env(safe-area-inset-top) + 10px) 12px 90px; }
   .kv { grid-template-columns: 1fr; }
 }
+#nav .nav-more { display: none; }
+@media (max-width: 600px) { /* phones: 4 tabs + More (v3.17) */
+  #nav .nav-extra { display: none; }
+  #nav .nav-more { display: flex; }
+  #nav button { padding: 6px 2px; min-width: 0; flex: 1 1 0; line-height: 1.15; }
+}
+.moremenu { display: grid; gap: 10px; }
+.moremenu .btn { justify-content: flex-start; font-size: 1.05rem; padding: 14px 16px; }
 @media print {
   #nav, #topbar .btn, .toolbar, .noprint, #syncchip { display: none !important; }
   body { background: #fff; color: #000; } #content { padding: 0; max-width: none; }
