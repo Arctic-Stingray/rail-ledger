@@ -311,3 +311,25 @@ test('3.7: spreadsheet headings map to the new fields', () => {
   assert.equal(r.roadNumber, '2299'); assert.equal(r.locoType, 'EMD GP35'); assert.equal(r.carClass, 'Locomotive');
   assert.equal(r.dccSound, 'DC'); assert.equal(r.upc, '797534272590'); assert.equal(r.location, 'Box 1'); assert.equal(r.vendor, 'Trainworld');
 });
+
+test('3.8: asset IDs continue from the highest number and never repeat', () => {
+  const items = [{ id: 'a', assetId: 'INV-00161', createdAt: 1 }, { id: 'b', assetId: 'INV-00007', createdAt: 2 }, { id: 'gone', assetId: 'INV-00170', deleted: true }, { id: 'n', createdAt: 9 }];
+  const out = C.assignAssetIds(items, 100);
+  assert.equal(out.find(i => i.id === 'n').assetId, 'INV-00171');
+  assert.equal(out.find(i => i.id === 'a'), items[0]); // untouched records keep their identity
+  assert.equal(C.assignAssetIds(out, 200), out);       // nothing left to do
+  assert.equal(C.assignAssetIds([{ id: 'x', createdAt: 1 }], 1)[0].assetId, 'INV-00001');
+  assert.equal(C.fmtAssetId(123456), 'INV-123456');
+});
+
+test('3.8: two devices that hand out the same number offline get the same repair', () => {
+  const base = { items: [{ id: 'old', assetId: 'INV-00005', createdAt: 1, updatedAt: 1 }], preorders: [], wishlist: [], lists: [] };
+  const mac = C.withAssetIds(Object.assign({}, base, { items: base.items.concat({ id: 'm1', name: 'Mac', createdAt: 50, updatedAt: 50 }) }), 60);
+  const ipad = C.withAssetIds(Object.assign({}, base, { items: base.items.concat({ id: 'p1', name: 'iPad', createdAt: 40, updatedAt: 40 }) }), 45);
+  assert.equal(mac.items[1].assetId, 'INV-00006'); assert.equal(ipad.items[1].assetId, 'INV-00006');
+  const onMac = C.withAssetIds(C.mergeData(mac, ipad), 100), onIpad = C.withAssetIds(C.mergeData(ipad, mac), 100);
+  const id = (d, k) => d.items.find(i => i.id === k).assetId;
+  assert.equal(id(onMac, 'p1'), 'INV-00006'); // added first, keeps it
+  assert.equal(id(onMac, 'm1'), 'INV-00007');
+  assert.equal(C.stableStringify(onMac), C.stableStringify(onIpad));
+});

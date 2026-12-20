@@ -166,3 +166,4 @@ label.inline input { width: auto; min-height: 0; }
 .checklist label { font-size: 1rem; color: var(--ink); margin: 0; }
 .checklist li { display: flex; align-items: center; gap: 4px; padding-right: 8px; } .checklist li label { flex: 1; min-width: 0; }
 .grid > [hidden] { display: none; }
+.assetid { padding: 9px 0; font-weight: 600; }

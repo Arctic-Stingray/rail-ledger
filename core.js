@@ -420,6 +420,32 @@
     return [...m.values()].sort((a, b) => a.location.localeCompare(b.location, undefined, { numeric: true }));
   }
 
+  /* ---------- Asset IDs (v3.8): INV-00001, INV-00002, ... ---------- */
+  // Every live model gets one. New models (and any without one) take the next number above the highest ever used,
+  // deleted models included, so a number is never reused. If two devices hand out the same number while offline,
+  // the model added first keeps it and the other gets the next free number. The rule only looks at the merged data,
+  // so every device makes the same repair.
+  const ASSET_RE = /^INV-(\d+)$/i;
+  function fmtAssetId(n) { return 'INV-' + String(n).padStart(5, '0'); }
+  function assetNum(id) { const m = String(id || '').trim().match(ASSET_RE); return m ? parseInt(m[1], 10) : 0; }
+  function assignAssetIds(items, now) {
+    items = items || [];
+    let max = 0;
+    for (const i of items) max = Math.max(max, assetNum(i.assetId));
+    const order = (a, b) => ((a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0)) || String(a.id).localeCompare(String(b.id));
+    const seen = new Set(), fix = new Map();
+    const liveSorted = items.filter(i => !i.deleted).sort(order);
+    for (const i of liveSorted) {
+      const k = String(i.assetId || '').trim().toUpperCase();
+      if (k && !seen.has(k)) { seen.add(k); continue; }
+      fix.set(i.id, fmtAssetId(++max));
+    }
+    if (!fix.size) return items;
+    const t = now == null ? Date.now() : now;
+    return items.map(i => fix.has(i.id) && !i.deleted ? Object.assign({}, i, { assetId: fix.get(i.id), updatedAt: Math.max(t, (i.updatedAt || 0) + 1) }) : i);
+  }
+  function withAssetIds(data, now) { const items = assignAssetIds(data && data.items, now); return items === (data && data.items) ? data : Object.assign({}, data, { items }); }
+
   /* ---------- UPC / EAN barcodes (v3.7) ---------- */
   // Digits only, leading zeros dropped, so a UPC-A read as EAN-13 ("0" + 12 digits) still matches.
   function normBarcode(s) { return String(s || '').replace(/\D/g, '').replace(/^0+/, ''); }
@@ -458,6 +484,6 @@
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
     LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,
-    normBarcode, looksLikeBarcode, sameBarcode
+    normBarcode, looksLikeBarcode, sameBarcode, fmtAssetId, assignAssetIds, withAssetIds
   };
 });

@@ -15,13 +15,13 @@
 
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
-  let data = C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())));
+  let data = C.withAssetIds(C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData()))));
   let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
 
   function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
-  function persistLocal() { try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
+  function persistLocal() { data = C.withAssetIds(data); try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
   function saveSettings() { try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   function money(n) { return settings.currency + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
@@ -471,7 +471,7 @@
       '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) +
       pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('roadNumber', 'Road number', v.roadNumber) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
       pickFld('power', 'Power', v.power, 'power', 'loco', v.type) + pickFld('locoType', 'Locomotive type', v.locoType, 'locoType', 'loco', v.type) + pickFld('carClass', 'Car class', v.carClass, 'carClass', 'car', v.type) +
-      pickFld('condition', 'Condition', v.condition, 'condition') + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + fld('assetId', 'Asset ID', v.assetId) + '</div>' +
+      pickFld('condition', 'Condition', v.condition, 'condition') + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '<div><label>Asset ID</label><div class="assetid">' + (v.assetId && v.id ? esc(v.assetId) : '<span class="muted">Given automatically when you save</span>') + '</div></div></div>' +
       '<div id="duphint"></div>' +
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
@@ -491,7 +491,7 @@
   function saveItem(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('items', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now(), maintenance: [] }, existing || {});
-    for (const k of ['name', 'assetId', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'railroad', 'roadNumber', 'scale', 'era', 'livery', 'power', 'locoType', 'carClass', 'condition', 'purchaseDate', 'vendor', 'location', 'dccSound', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'railroad', 'roadNumber', 'scale', 'era', 'livery', 'power', 'locoType', 'carClass', 'condition', 'purchaseDate', 'vendor', 'location', 'dccSound', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
     const sh = typeShows(rec.type); if (!sh.loco) { rec.power = ''; rec.locoType = ''; } if (!sh.car) rec.carClass = '';
     rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
     for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths']) rec[k] = numOrBlank(f[k]);
@@ -894,7 +894,7 @@
     'add-item-upc'(el) { editItem(null, { upc: el.dataset.upc }); },
     'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
     'edit-item'(el) { editItem(el.dataset.id); },
-    'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; editItem(null, copy); },
+    'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; delete copy.assetId; editItem(null, copy); },
     'delete-item'(el) { const i = find('items', el.dataset.id); if (i && confirm('Delete “' + i.name + '”? This syncs to your other devices.')) { remove('items', i.id); dlg.close(); render(); toast('Deleted'); } },
     'del-service'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = (i.maintenance || []).filter(m => m.id !== el.dataset.mid); const dates = i.maintenance.map(m => m.date).sort(); i.lastServiced = dates.length ? dates[dates.length - 1] : ''; upsert('items', i); showItem(i.id); render(); },
     'service-done'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = [{ id: C.uid(), date: today(), note: 'Serviced' }].concat(i.maintenance || []); i.lastServiced = today(); upsert('items', i); render(); toast('Logged'); },
