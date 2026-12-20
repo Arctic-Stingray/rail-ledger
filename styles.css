@@ -207,3 +207,6 @@ label.inline input { width: auto; min-height: 0; }
 .svlist label > span { display: flex; flex-direction: column; }
 .svtip { font-size: .8rem; color: var(--muted, #666); font-weight: normal; margin-top: 2px; }
 .svlast { margin: 8px 0; } .svlast summary { cursor: pointer; }
+
+/* weight over/under (v3.14): Excel "light red fill with dark red text" */
+.tag.wtbad { background: #FFC7CE; color: #9C0006; border-color: #FFC7CE; font-weight: 600; }

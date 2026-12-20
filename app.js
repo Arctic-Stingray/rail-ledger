@@ -454,7 +454,7 @@
     const rec = 'NMRA recommended weight: <b>' + fmtOz(w.recommended) + '</b> <span class="muted">(' + esc(w.row.scale) + ': ' + w.row.initial + ' oz + ' + w.row.perInch + ' oz per inch)</span>';
     if (w.status === 'noweight') return rec;
     const d = Math.abs(w.diff);
-    return rec + '<br>' + (w.status === 'ok' ? '<span class="tag ok">Weight OK</span>' : w.status === 'light' ? '<span class="tag warn">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag warn">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
+    return rec + '<br>' + (w.status === 'ok' ? '<span class="tag ok">Weight OK</span>' : w.status === 'light' ? '<span class="tag wtbad">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag wtbad">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
   }
 
   /* service checklist (v3.12) */
