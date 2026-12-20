@@ -164,3 +164,4 @@ label.inline input { width: auto; min-height: 0; }
 }
 @media (max-width: 980px) { .lblwrap { grid-template-columns: 1fr; } .lblside { position: static; } }
 .checklist label { font-size: 1rem; color: var(--ink); margin: 0; }
+.checklist li { display: flex; align-items: center; gap: 4px; padding-right: 8px; } .checklist li label { flex: 1; min-width: 0; }

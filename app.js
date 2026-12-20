@@ -18,7 +18,7 @@
   let data = C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())));
   let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
-  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, extra: [], q: '', start: 1, outline: false } };
+  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
 
   function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
   function persistLocal() { try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
@@ -459,7 +459,7 @@
   function itemFormHtml(i) {
     const v = i || {};
     const draftPhotos = ui.draft.photos;
-    return datalist('dl_scale', SCALES) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) +
+    return datalist('dl_scale', SCALES) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location).concat(C.listValues(data, 'location')))) +
       '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) +
       pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
       fld('condition', 'Condition', v.condition, { options: C.CONDITIONS }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '</div>' +
@@ -628,7 +628,7 @@
   const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true });
   function labelLocations() {
     const list = C.locationCounts(data.items), seen = new Set(list.map(x => x.location.toLowerCase()));
-    ui.labels.extra.forEach(l => { if (!seen.has(l.toLowerCase())) { seen.add(l.toLowerCase()); list.push({ location: l, records: 0, units: 0, extra: true }); } });
+    C.listValues(data, 'location').forEach(l => { if (!seen.has(l.toLowerCase())) { seen.add(l.toLowerCase()); list.push({ location: l, records: 0, units: 0, extra: true }); } });
     return list;
   }
   function labelHtml(e, slot, outline) {
@@ -655,10 +655,29 @@
     return '<p class="muted">For 1" × 2⅝" address labels, 30 per sheet: Avery 5160 (laser) or 8160 / 18660 (inkjet). Print from your Mac at 100% scale. Scan a label with the 📷 Scan button to open that box or model.</p>' +
       '<div class="seg" role="group" aria-label="Label kind"><button class="btn' + (isLoc ? ' on' : '') + '" data-action="lbl-kind" data-kind="location" aria-pressed="' + isLoc + '">📍 Storage boxes and shelves</button><button class="btn' + (!isLoc ? ' on' : '') + '" data-action="lbl-kind" data-kind="item" aria-pressed="' + !isLoc + '">🚂 Models</button></div>' +
       '<div class="lblwrap"><div class="lblpick">' +
-      (isLoc ? '<form data-form="lbl-extra" class="shopbar"><input name="loc" placeholder="Add a box or shelf name not used yet" aria-label="New box or shelf name" maxlength="60"><button class="btn" type="submit">Add</button></form>'
+      (isLoc ? '<form data-form="lbl-extra" class="shopbar"><input name="loc" placeholder="New box or shelf name (e.g. Tote 4)" aria-label="New box or shelf name" maxlength="60"><button class="btn primary" type="submit">Save box</button></form>'
         : '<div class="row"><input type="search" data-lblq placeholder="Search models" value="' + esc(L.q) + '" aria-label="Search models"></div>') +
       '<div class="row" style="margin:8px 0"><button class="btn small" data-action="lbl-all">Select all shown</button><button class="btn small" data-action="lbl-none">Clear</button></div><div id="lbllist"></div></div>' +
       '<div class="lblside" id="lblside"></div></div>';
+  }
+  // Box and shelf names are saved in the synced 'lists' table (list 'location'), so empty boxes survive restarts and reach other devices.
+  function saveBox(loc) { return addToList('location', loc); }
+  function dropBox(loc) { if (C.onList(data, 'location', loc)) remove('lists', C.listKey('location', loc)); }
+  function renameLocation(loc) {
+    const items = C.itemsAt(data.items, loc), to = (prompt('Rename “' + loc + '” to:', loc) || '').trim().slice(0, 60);
+    if (!to || to === loc) return;
+    if (items.length && !confirm('Move ' + items.length + ' model' + (items.length === 1 ? '' : 's') + ' from “' + loc + '” to “' + to + '”? This syncs to your other devices. Reprint the label afterwards, because the old one points to the old name.')) return;
+    items.forEach(i => { i.location = to; upsert('items', i); });
+    const wasSel = ui.labels.sel.location.delete(loc.trim().toLowerCase());
+    if (C.onList(data, 'location', loc) || !items.length) { dropBox(loc); saveBox(to); }
+    if (wasSel) ui.labels.sel.location.add(to.toLowerCase());
+    render(); toast('Renamed to “' + to + '”');
+  }
+  function deleteLocation(loc) {
+    const items = C.itemsAt(data.items, loc);
+    if (items.length && !confirm('“' + loc + '” holds ' + items.length + ' model' + (items.length === 1 ? '' : 's') + '. Delete the location anyway? The models stay in your collection with no storage location. This syncs to your other devices.')) return;
+    items.forEach(i => { i.location = ''; upsert('items', i); });
+    ui.labels.sel.location.delete(loc.trim().toLowerCase()); dropBox(loc); render(); toast('Deleted “' + loc + '”');
   }
   function labelListItems() {
     const q = ui.labels.q.trim().toLowerCase();
@@ -669,7 +688,8 @@
     const L = ui.labels;
     if (L.kind === 'location') {
       const list = labelLocations();
-      box.innerHTML = list.length ? '<ul class="checklist">' + list.map(x => { const k = x.location.toLowerCase(); return '<li><label><input type="checkbox" data-lbl="location" value="' + esc(k) + '"' + (L.sel.location.has(k) ? ' checked' : '') + '><span><b>' + esc(x.location) + '</b><span class="muted"> · ' + (x.extra ? 'empty for now' : x.records + ' model' + (x.records === 1 ? '' : 's')) + '</span></span></label></li>'; }).join('') + '</ul>'
+      box.innerHTML = list.length ? '<ul class="checklist">' + list.map(x => { const k = x.location.toLowerCase(); return '<li><label><input type="checkbox" data-lbl="location" value="' + esc(k) + '"' + (L.sel.location.has(k) ? ' checked' : '') + '><span><b>' + esc(x.location) + '</b><span class="muted"> · ' + (x.extra ? 'empty for now' : x.records + ' model' + (x.records === 1 ? '' : 's')) + '</span></span></label>' +
+        '<button type="button" class="btn small" data-action="lbl-rename" data-loc="' + esc(x.location) + '" aria-label="Rename ' + esc(x.location) + '">✎</button><button type="button" class="btn small danger" data-action="lbl-delete" data-loc="' + esc(x.location) + '" aria-label="Delete ' + esc(x.location) + '">✕</button></li>'; }).join('') + '</ul>'
         : '<div class="empty">No storage locations yet. Fill in “Storage location / box” on your models, or add a name above.</div>';
     } else {
       const list = labelListItems();
@@ -819,12 +839,14 @@
     nav(el) { ui.view = el.dataset.view; render(); window.scrollTo(0, 0); if (ui.view === 'shop') { const q = $('#shopq'); if (q) q.focus(); } },
     scan() { openScanner(); },
     'label-item'(el) { ui.labels.kind = 'item'; ui.labels.sel.item.add(el.dataset.id); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); toast('Added to the labels to print'); },
-    'label-box'(el) { const l = el.dataset.loc; ui.labels.kind = 'location'; if (!C.itemsAt(data.items, l).length && !ui.labels.extra.includes(l)) ui.labels.extra.push(l); ui.labels.sel.location.add(l.trim().toLowerCase()); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); },
+    'label-box'(el) { const l = el.dataset.loc; ui.labels.kind = 'location'; if (!C.itemsAt(data.items, l).length) saveBox(l); ui.labels.sel.location.add(l.trim().toLowerCase()); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); },
     'lbl-kind'(el) { ui.labels.kind = el.dataset.kind; render(); },
     'lbl-start'(el) { ui.labels.start = +el.dataset.pos; renderLabelSide(); },
     'lbl-all'() { const L = ui.labels; if (L.kind === 'location') labelLocations().forEach(x => L.sel.location.add(x.location.toLowerCase())); else labelListItems().forEach(i => L.sel.item.add(i.id)); renderLabelList(); },
     'lbl-none'() { ui.labels.sel[ui.labels.kind].clear(); renderLabelList(); },
     'lbl-print'() { printLabels(); },
+    'lbl-rename'(el) { renameLocation(el.dataset.loc); },
+    'lbl-delete'(el) { deleteLocation(el.dataset.loc); },
     'close-dlg'() { dlg.close(); },
     'add-item'() { editItem(null); },
     'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
@@ -967,8 +989,8 @@
       if (v) { manageList(list); render(); toast('Added “' + v + '”'); const i = $('input[name="value"]', dlg); if (i) i.focus(); }
     } else if (kind === 'lbl-extra') {
       const v = (formValues(form).loc || '').trim().slice(0, 60); if (!v) return;
-      if (!labelLocations().some(x => x.location.toLowerCase() === v.toLowerCase())) ui.labels.extra.push(v);
-      ui.labels.sel.location.add(v.toLowerCase()); render();
+      const saved = saveBox(v); ui.labels.sel.location.add(v.toLowerCase()); render();
+      toast('Saved “' + saved + '”' + (settings.signedIn ? '. It syncs to your other devices.' : ''));
     } else if (kind === 'lbl-nudge') {
       const f = formValues(form), clamp = x => Math.max(-0.5, Math.min(0.5, C.num(x)));
       settings.labelNudgeX = clamp(f.labelNudgeX); settings.labelNudgeY = clamp(f.labelNudgeY); saveSettings(); renderLabelSide(); toast('Alignment saved on this device');
