@@ -445,13 +445,38 @@
     hydratePhotos(box);
   }
 
+  /* service checklist (v3.12) */
+  function serviceWorkHtml(m) {
+    const tasks = (m.tasks || []).map(k => esc(C.serviceTaskLabel(k)));
+    const note = (m.note || '').trim();
+    const showNote = note && !(tasks.length && note === 'Serviced');
+    return (tasks.length ? '<div>' + tasks.map(t => '✓ ' + t).join('<br>') + '</div>' : '') + (showNote ? '<div' + (tasks.length ? ' class="muted"' : '') + '>' + esc(note) + '</div>' : '');
+  }
+  function serviceLastDoneHtml(i) {
+    const last = C.lastDoneByTask(i), tasks = C.serviceTasksFor(i).filter(t => last[t.key]);
+    if (!tasks.length) return '';
+    return '<details class="svlast"><summary>Last done, by task</summary><dl class="kv">' + tasks.map(t => kv(t.label, esc(last[t.key]))).join('') + '</dl></details>';
+  }
+  function serviceFormHtml(i, from) {
+    const groups = [];
+    for (const t of C.serviceTasksFor(i)) { let g = groups.find(x => x.name === t.group); if (!g) groups.push(g = { name: t.group, tasks: [] }); g.tasks.push(t); }
+    const boxes = groups.map(g => '<div class="svgroup"><div class="svgh">' + esc(g.name) + '</div><ul class="checklist svlist">' + g.tasks.map(t =>
+      '<li><label><input type="checkbox" name="task" value="' + esc(t.key) + '"><span><b>' + esc(t.label) + '</b><span class="svtip">' + esc(t.tip) + '</span></span></label></li>').join('') + '</ul></div>').join('');
+    return '<form data-form="service" data-id="' + esc(i.id) + '" data-from="' + esc(from) + '" class="svform">' +
+      '<p class="muted" style="margin:0 0 8px">Tick what you did. Each tick is saved with the date, so you can see when every job was last done.</p>' + boxes +
+      '<div class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Notes (optional)</label><input id="sv_note" name="note" placeholder="Anything else, e.g. replaced coupler spring"></div><div><button class="btn primary" type="submit">Save service entry</button></div></div></form>';
+  }
+  function logServiceDialog(i) {
+    openDialog('Log service: ' + (i.name || 'model'), '<div class="dlg-body">' + serviceFormHtml(i, 'service') + '</div>', '<span class="spacer"></span><button class="btn" data-action="close-dlg">Cancel</button>');
+  }
+
   function showItem(id) {
     const i = find('items', id); if (!i) return;
     const q = C.qty(i);
     const price = [i.purchaseDate, i.purchasePrice !== '' && i.purchasePrice != null ? money(i.purchasePrice) + (q > 1 ? ' each' : '') : '', i.vendor].filter(Boolean).join(' · ');
     const due = C.serviceDue(i, today());
     const cvRows = (i.cvs || []).map(c => '<tr><td>CV' + c.cv + '</td><td>' + esc(c.value) + '</td><td class="muted">' + esc(c.note) + '</td></tr>').join('');
-    const maint = (i.maintenance || []).map(m => '<tr><td>' + esc(m.date) + '</td><td>' + esc(m.note) + '</td><td class="num"><button class="btn small danger" data-action="del-service" data-id="' + esc(i.id) + '" data-mid="' + esc(m.id) + '" aria-label="Delete entry">✕</button></td></tr>').join('');
+    const maint = (i.maintenance || []).map(m => '<tr><td>' + esc(m.date) + '</td><td>' + serviceWorkHtml(m) + '</td><td class="num"><button class="btn small danger" data-action="del-service" data-id="' + esc(i.id) + '" data-mid="' + esc(m.id) + '" aria-label="Delete entry">✕</button></td></tr>').join('');
     const body = '<div class="dlg-body">' +
       ((i.photos || []).length ? '<div class="photos">' + i.photos.map(p => '<div class="ph" data-action="photo-view" data-pid="' + esc(p.id) + '" data-drive="' + esc(p.driveId || '') + '">' + photoImg(p) + '</div>').join('') + '</div>' : '') +
       '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Power', esc(i.power)) + kv('Locomotive type', esc(i.locoType)) + kv('Car class', esc(i.carClass)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product line', esc(i.productLine)) + kv('Product code', esc(i.productCode)) + kv('UPC / barcode', esc(i.upc)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Road number', esc(i.roadNumber)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
@@ -459,7 +484,7 @@
       ((i.dccSound || i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('DCC / sound', esc(i.dccSound)) + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
       '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
-      '<form data-form="service" data-id="' + esc(i.id) + '" class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Add service entry</label><input id="sv_note" name="note" placeholder="Cleaned wheels, oiled gearbox…"></div><div><button class="btn" type="submit">Add entry</button></div></form></div>';
+      serviceLastDoneHtml(i) + '<h3 class="section">Log service</h3>' + serviceFormHtml(i, 'item') + '</div>';
     dlg.innerHTML = '<div class="dlg-head"><h2>' + esc(i.name) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' + body +
       '<div class="dlg-foot"><button class="btn danger" data-action="delete-item" data-id="' + esc(i.id) + '">Delete</button><span class="spacer"></span><button class="btn" data-action="label-item" data-id="' + esc(i.id) + '">🏷️ Label</button><button class="btn" data-action="clone-item" data-id="' + esc(i.id) + '">Clone</button><button class="btn primary" data-action="edit-item" data-id="' + esc(i.id) + '">Edit</button></div>';
     if (!dlg.open) dlg.showModal();
@@ -599,7 +624,7 @@
   }
   function viewService() {
     const list = serviceList(), noPlan = C.live(data.items).length - list.length;
-    const rows = list.map(({ i, d }) => '<tr><td><a href="#" data-action="open-item" data-id="' + esc(i.id) + '">' + esc(i.name) + '</a><div class="muted">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(i.lastServiced || (d.neverServiced ? 'never' : '')) + '</td><td>' + esc(d.due || '—') + '</td><td>' + (!d.due ? '<span class="tag warn">needs start date</span>' : d.overdue ? '<span class="tag bad">' + (-d.daysUntil) + ' days overdue</span>' : d.daysUntil <= 30 ? '<span class="tag warn">due in ' + d.daysUntil + ' days</span>' : '<span class="tag ok">OK</span>') + '</td><td><button class="btn small" data-action="service-done" data-id="' + esc(i.id) + '">Serviced today</button></td></tr>').join('');
+    const rows = list.map(({ i, d }) => '<tr><td><a href="#" data-action="open-item" data-id="' + esc(i.id) + '">' + esc(i.name) + '</a><div class="muted">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(i.lastServiced || (d.neverServiced ? 'never' : '')) + '</td><td>' + esc(d.due || '—') + '</td><td>' + (!d.due ? '<span class="tag warn">needs start date</span>' : d.overdue ? '<span class="tag bad">' + (-d.daysUntil) + ' days overdue</span>' : d.daysUntil <= 30 ? '<span class="tag warn">due in ' + d.daysUntil + ' days</span>' : '<span class="tag ok">OK</span>') + '</td><td><button class="btn small" data-action="service-done" data-id="' + esc(i.id) + '">🔧 Log service</button></td></tr>').join('');
     return (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Last serviced</th><th>Next due</th><th>Status</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty"><p><b>No service schedules yet.</b></p><p>Open a model, choose Edit and set "Service every (months)".</p></div>') +
       (noPlan > 0 && list.length ? '<p class="muted">' + noPlan + ' other record' + (noPlan === 1 ? '' : 's') + ' have no service schedule.</p>' : '');
   }
@@ -996,7 +1021,7 @@
     'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; delete copy.assetId; editItem(null, copy); },
     'delete-item'(el) { const i = find('items', el.dataset.id); if (i && confirm('Delete “' + i.name + '”? This syncs to your other devices.')) { remove('items', i.id); dlg.close(); render(); toast('Deleted'); } },
     'del-service'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = (i.maintenance || []).filter(m => m.id !== el.dataset.mid); const dates = i.maintenance.map(m => m.date).sort(); i.lastServiced = dates.length ? dates[dates.length - 1] : ''; upsert('items', i); showItem(i.id); render(); },
-    'service-done'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = [{ id: C.uid(), date: today(), note: 'Serviced' }].concat(i.maintenance || []); i.lastServiced = today(); upsert('items', i); render(); toast('Logged'); },
+    'service-done'(el) { const i = find('items', el.dataset.id); if (!i) return; logServiceDialog(i); },
     'photo-view'(el) { photoURL({ id: el.dataset.pid, driveId: el.dataset.drive }).then(u => { if (u) lightbox(u); }); },
     'photo-remove'(el) { if (!ui.draft) return; ui.draft.photos.splice(+el.dataset.idx, 1); $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); },
     'add-preorder'() { editPreorder(null); },
@@ -1141,9 +1166,14 @@
     else if (kind === 'wish') saveWish(form);
     else if (kind === 'service') {
       const i = find('items', form.dataset.id), f = formValues(form); if (!i) return;
-      i.maintenance = [{ id: C.uid(), date: f.date, note: (f.note || '').trim() || 'Serviced' }].concat(i.maintenance || []);
+      const tasks = [...form.querySelectorAll('input[name="task"]:checked')].map(x => x.value), note = (f.note || '').trim();
+      const entry = { id: C.uid(), date: C.isDate(f.date) ? f.date : today(), note: note || (tasks.length ? '' : 'Serviced') };
+      if (tasks.length) entry.tasks = tasks;
+      i.maintenance = [entry].concat(i.maintenance || []);
       const last = i.maintenance.map(m => m.date).sort().pop(); i.lastServiced = last;
-      upsert('items', i); showItem(i.id); render();
+      upsert('items', i);
+      if (form.dataset.from === 'service') { dlg.close(); render(); } else { showItem(i.id); render(); }
+      toast('Service logged' + (tasks.length ? ' (' + tasks.length + ' job' + (tasks.length === 1 ? '' : 's') + ')' : ''));
     } else if (kind === 'picklist') {
       const list = form.dataset.list, v = addToList(list, formValues(form).value);
       if (v) { manageList(list); render(); toast('Added “' + v + '”'); const i = $('input[name="value"]', dlg); if (i) i.focus(); }

@@ -2,7 +2,7 @@
 
 A model railroad collection manager that runs on Mac and iPad as an installable web app and keeps its data in **your own Google Drive**.
 
-**Included:** collection inventory with photos, DCC address and CV settings, service schedules, pre-order tracking (type, cost, quantity, vendor, date ordered, expected delivery, vendor link, status, deposits) with delivery reminders (a reminder panel in the app for orders arriving soon or past their date, and 📅 Add to Calendar files with alerts), wish list, duplicate-purchase warnings, reports (insurance valuation, collection summary, outstanding pre-orders), CSV import/export, full JSON backup, and family or club sharing through a shared Drive folder.
+**Included:** collection inventory with photos, DCC address and CV settings, service schedules with a checklist of common jobs (clean wheels, align couplers, lubricate gearbox and more), pre-order tracking (type, cost, quantity, vendor, date ordered, expected delivery, vendor link, status, deposits) with delivery reminders (a reminder panel in the app for orders arriving soon or past their date, and 📅 Add to Calendar files with alerts), wish list, duplicate-purchase warnings, reports (insurance valuation, collection summary, outstanding pre-orders), CSV import/export, full JSON backup, and family or club sharing through a shared Drive folder.
 
 It works offline. Edits are saved on the device first and synced to Drive when you are signed in.
 

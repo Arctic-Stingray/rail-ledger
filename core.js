@@ -195,6 +195,38 @@
   function todayStr(now) { const d = now ? new Date(now) : new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
   /* ---------- maintenance ---------- */
+  // v3.12 service checklist. loco: only for locomotives / multiple units; car: only for cars. Keys are stored on each service entry, so never rename a key.
+  const SERVICE_TASKS = [
+    { key: 'wheels', group: 'Wheels & trucks', label: 'Clean wheels', tip: 'Wipe the black gunk off the wheel treads with a cotton swab and track cleaner or isopropyl alcohol.' },
+    { key: 'pickups', group: 'Wheels & trucks', label: 'Clean power pickups', loco: true, tip: 'Clean the metal wipers that rub on the wheels and carry power to the motor.' },
+    { key: 'trucks', group: 'Wheels & trucks', label: 'Service trucks', tip: 'Trucks swivel freely, wheels spin smoothly, truck screws snug but not tight.' },
+    { key: 'gauge', group: 'Wheels & trucks', label: 'Check wheel gauge', tip: 'Use an NMRA standards gauge so wheel sets are the right width and do not derail at turnouts.' },
+    { key: 'traction', group: 'Wheels & trucks', label: 'Check traction tires', loco: true, tip: 'Rubber bands on some drive wheels. Replace if cracked, loose or missing.' },
+    { key: 'couplers', group: 'Couplers', label: 'Align couplers', tip: 'Check height and centering with a coupler height gauge (for example Kadee #205). Knuckles open and close freely.' },
+    { key: 'trippins', group: 'Couplers', label: 'Check trip pins', tip: 'The little hanging pin under the coupler. It should clear the rails and the top of turnouts.' },
+    { key: 'gears', group: 'Drive', label: 'Clean gears', loco: true, tip: 'Brush out lint, hair and old dirty grease. Check for hair wrapped around axles too.' },
+    { key: 'gearbox', group: 'Drive', label: 'Lubricate gearbox', loco: true, tip: 'A small dab of plastic-safe grease on the gears. Less is more.' },
+    { key: 'oil', group: 'Drive', label: 'Oil motor & axle bearings', loco: true, tip: 'One tiny drop of plastic-safe light oil per bearing. Never oil the wheel treads.' },
+    { key: 'motor', group: 'Drive', label: 'Check motor & drive', loco: true, tip: 'Runs smoothly and quietly at slow speed, with no grinding or stalling.' },
+    { key: 'wiring', group: 'Electrical', label: 'Check wiring & connections', loco: true, tip: 'No loose, pinched or broken wires inside the shell.' },
+    { key: 'lights', group: 'Electrical', label: 'Check lights', tip: 'Headlights, marker lights or interior lights all work.' },
+    { key: 'dcc', group: 'Electrical', label: 'Test DCC & sound', loco: true, tip: 'Address answers, horn, bell and sound functions work.' },
+    { key: 'weight', group: 'General', label: 'Check car weight', car: true, tip: 'NMRA suggests about 1 oz plus 0.5 oz per inch of car length in HO. Light cars derail more.' },
+    { key: 'body', group: 'General', label: 'Inspect body & details', tip: 'Look for loose handrails, broken details or a loose shell.' },
+    { key: 'testrun', group: 'General', label: 'Test run', tip: 'Run it both directions, slow and fast, through turnouts and curves.' }
+  ];
+  function serviceTasksFor(item) {
+    const t = item && item.type;
+    if (LOCO_TYPES.includes(t)) return SERVICE_TASKS.filter(x => !x.car);
+    if (CAR_TYPES.includes(t)) return SERVICE_TASKS.filter(x => !x.loco);
+    return SERVICE_TASKS.slice();
+  }
+  function serviceTaskLabel(key) { const t = SERVICE_TASKS.find(x => x.key === key); return t ? t.label : String(key); }
+  function lastDoneByTask(item) { // { taskKey: latest date }
+    const out = {};
+    for (const m of (item && item.maintenance) || []) for (const k of m.tasks || []) if (isDate(m.date) && (!out[k] || m.date > out[k])) out[k] = m.date;
+    return out;
+  }
   function serviceDue(item, today) {
     const months = Math.floor(num(item.serviceIntervalMonths));
     if (!months || months < 1) return null;
@@ -565,7 +597,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

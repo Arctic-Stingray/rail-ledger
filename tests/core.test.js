@@ -374,3 +374,19 @@ test('preorderICS: future open orders only, escaped, alerts N days before and on
   assert.ok(ics.text.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75));
   assert.ok(!/TRIGGER:-P/.test(C.preorderICS(po, 0, '2026-12-20').text));
 });
+
+test('service checklist: tasks by type and last done per task', () => {
+  const loco = C.serviceTasksFor({ type: 'Locomotive' }).map(t => t.key);
+  const car = C.serviceTasksFor({ type: 'Freight car' }).map(t => t.key);
+  assert.ok(loco.includes('gearbox') && !loco.includes('weight'));
+  assert.ok(car.includes('weight') && car.includes('couplers') && !car.includes('gearbox'));
+  assert.equal(C.serviceTasksFor({}).length, C.SERVICE_TASKS.length);
+  assert.equal(new Set(C.SERVICE_TASKS.map(t => t.key)).size, C.SERVICE_TASKS.length);
+  const item = { maintenance: [
+    { id: '1', date: '2026-01-05', tasks: ['wheels', 'gears'] },
+    { id: '2', date: '2026-06-01', tasks: ['wheels'] },
+    { id: '3', date: '2026-03-01', note: 'old entry, no tasks' }
+  ] };
+  assert.deepEqual(C.lastDoneByTask(item), { wheels: '2026-06-01', gears: '2026-01-05' });
+  assert.equal(C.serviceTaskLabel('wheels'), 'Clean wheels');
+});
