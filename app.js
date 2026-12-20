@@ -427,7 +427,8 @@
       '<div class="toolbar"><input type="search" placeholder="Search name, maker, code, location…" value="' + esc(ui.q) + '" data-filter="q" aria-label="Search">' +
       '<select data-filter="type" aria-label="Type"><option value="">All types</option>' + types.map(t => '<option' + (t === ui.type ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
       '<select data-filter="scale" aria-label="Scale"><option value="">All scales</option>' + scales.map(t => '<option' + (t === ui.scale ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
-      '<select data-filter="sort" aria-label="Sort"><option value="name"' + (ui.sort === 'name' ? ' selected' : '') + '>Sort: name</option><option value="recent"' + (ui.sort === 'recent' ? ' selected' : '') + '>Sort: newest</option><option value="value"' + (ui.sort === 'value' ? ' selected' : '') + '>Sort: value</option><option value="location"' + (ui.sort === 'location' ? ' selected' : '') + '>Sort: location</option></select>' +
+      (tableView() ? '<button class="btn small" data-action="tv-cols">☰ Columns</button>' : '<select data-filter="sort" aria-label="Sort"><option value="name"' + (ui.sort === 'name' ? ' selected' : '') + '>Sort: name</option><option value="recent"' + (ui.sort === 'recent' ? ' selected' : '') + '>Sort: newest</option><option value="value"' + (ui.sort === 'value' ? ' selected' : '') + '>Sort: value</option><option value="location"' + (ui.sort === 'location' ? ' selected' : '') + '>Sort: location</option></select>') +
+      '<div class="seg viewtoggle" role="group" aria-label="View"><button class="btn small' + (tableView() ? '' : ' primary') + '" data-action="set-cview" data-v="cards" aria-pressed="' + !tableView() + '">▦ Cards</button><button class="btn small' + (tableView() ? ' primary' : '') + '" data-action="set-cview" data-v="table" aria-pressed="' + tableView() + '">☰ Table</button></div>' +
       '<span class="spacer"></span><button class="btn" data-action="scan">📷 Scan</button><button class="btn primary" data-action="add-item">＋ Add model</button></div><div id="results"></div>';
   }
   function renderResults() {
@@ -435,6 +436,7 @@
     const list = filteredItems();
     if (!C.live(data.items).length) { box.innerHTML = '<div class="empty"><p><b>Your collection is empty.</b></p><p>Add a model, or import a spreadsheet from Settings.</p><button class="btn primary" data-action="add-item">＋ Add your first model</button></div>'; return; }
     if (!list.length) { box.innerHTML = '<div class="empty">No models match your search.</div>'; return; }
+    if (tableView()) return renderTable(box, list);
     box.innerHTML = '<div class="cards">' + list.map(i => {
       const ph = (i.photos || [])[0], q = C.qty(i);
       return '<div class="card" tabindex="0" role="button" data-action="open-item" data-id="' + esc(i.id) + '"><div class="thumb"><span class="fb">' + iconFor(i.type) + '</span>' + (ph ? photoImg(ph) : '') + '</div><div class="body"><div class="t">' + esc(i.name) + (q > 1 ? ' <span class="muted">×' + q + '</span>' : '') + '</div><div class="s">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div>' +
@@ -602,6 +604,39 @@
     return '<div class="toolbar">' + tabs.map(t => '<button class="btn small' + (ui.report === t[0] ? ' primary' : '') + '" data-action="set-report" data-report="' + t[0] + '">' + t[1] + '</button>').join('') + '<span class="spacer"></span><button class="btn small" data-action="print">🖨 Print / save PDF</button></div>' + body;
   }
 
+  /* ---------------- collection table view (v3.10) ---------------- */
+  // Card or table is remembered on this device, along with the table's columns and sort.
+  const TV_DEFAULT = ['name', 'assetId', 'type', 'manufacturer', 'productCode', 'railroad', 'roadNumber', 'era', 'quantity', 'purchasePrice', 'location'];
+  function tableView() { return settings.collectionView === 'table'; }
+  function tvSettings() {
+    const c = settings.collectionTable || {}, known = new Set(C.CUSTOM_COLUMNS.map(x => x[0]));
+    const cols = Array.isArray(c.cols) ? c.cols.filter(k => known.has(k)) : TV_DEFAULT.slice();
+    return { cols, sort: known.has(c.sort) ? c.sort : 'name', dir: c.dir === 'desc' ? 'desc' : 'asc' };
+  }
+  function saveTv(patch) { settings.collectionTable = Object.assign(tvSettings(), patch); saveSettings(); }
+  function renderTable(box, list) {
+    const tv = tvSettings(), cols = C.CUSTOM_COLUMNS.map(x => x[0]).filter(k => tv.cols.includes(k));
+    if (!cols.length) { box.innerHTML = '<div class="empty">No columns chosen. <button class="btn small" data-action="tv-cols">☰ Choose columns</button></div>'; return; }
+    const r = C.customReport(list, cols, { sort: tv.sort, dir: tv.dir, today: today() });
+    box.innerHTML = '<div class="tablewrap"><table class="crtable ctable">' + reportTableHtml(r, 'tv-sort', true) + '</table></div>';
+  }
+  function showTvCols() {
+    const tv = tvSettings();
+    const boxes = C.CUSTOM_COLUMNS.map(([k, label]) => '<li><label class="inline"><input type="checkbox" data-tvcol="' + k + '"' + (tv.cols.includes(k) ? ' checked' : '') + '> ' + esc(label) + '</label></li>').join('');
+    openDialog('Table columns', '<div class="dlg-body"><div class="row" style="margin-bottom:8px"><button class="btn small" data-action="tv-all">Select all</button><button class="btn small" data-action="tv-none">Clear</button><button class="btn small" data-action="tv-default">Reset to default</button></div><ul class="crcols">' + boxes + '</ul></div>',
+      '<span class="spacer"></span><button class="btn primary" data-action="close-dlg">Done</button>');
+  }
+  // Shared by the custom report and the collection table: header (click to sort), rows, total row.
+  function reportTableHtml(r, sortAction, clickable) {
+    const NW = ['assetId', 'productCode', 'upc', 'purchaseDate', 'lastServiced', 'nextService'];
+    const cell = (c, v) => c.kind === 'money' ? (v === '' ? '' : money(v)) : esc(v);
+    const cls = c => c.kind !== 'text' ? ' class="num"' : NW.includes(c.key) ? ' class="nw"' : '';
+    const head = r.cols.map(c => '<th class="' + (c.kind !== 'text' ? 'num ' : '') + 'sortable" data-action="' + sortAction + '" data-key="' + c.key + '">' + esc(c.label) + (r.sort === c.key ? (r.dir === 'desc' ? ' ▼' : ' ▲') : '') + '</th>').join('');
+    const body = r.rows.map(x => '<tr' + (clickable ? ' class="rowlink" tabindex="0" data-action="open-item" data-id="' + esc(x.item.id) + '"' : '') + '>' + r.cols.map((c, k) => '<td' + cls(c) + '>' + cell(c, x.cells[k]) + '</td>').join('') + '</tr>').join('');
+    const foot = Object.keys(r.totals).length ? '<tr class="totals">' + r.cols.map((c, k) => '<td' + (c.kind !== 'text' ? ' class="num"' : '') + '>' + (c.key in r.totals ? (c.kind === 'money' ? money(r.totals[c.key]) : String(r.totals[c.key])) : (k === 0 ? 'Total' : '')) + '</td>').join('') + '</tr>' : '';
+    return '<tr>' + head + '</tr>' + body + foot;
+  }
+
   /* ---------------- custom report (v3.9) ---------------- */
   // The chosen columns and sort are remembered on this device; the filters reset each visit.
   function crSettings() {
@@ -637,13 +672,8 @@
     if (cnt) cnt.textContent = '(' + r.cols.length + ' of ' + C.CUSTOM_COLUMNS.length + ' chosen)';
     if (!r.cols.length) { box.innerHTML = '<div class="empty">Tick at least one column above.</div>'; return; }
     const units = r.rows.reduce((n, x) => n + C.qty(x.item), 0);
-    const cell = (c, v) => c.kind === 'money' ? (v === '' ? '' : money(v)) : esc(v);
-    const head = r.cols.map(c => '<th class="' + (c.kind !== 'text' ? 'num ' : '') + 'sortable" data-action="cr-sort" data-key="' + c.key + '">' + esc(c.label) + (r.sort === c.key ? (r.dir === 'desc' ? ' ▼' : ' ▲') : '') + '</th>').join('');
-    const NW = ['assetId', 'productCode', 'upc', 'roadNumber', 'purchaseDate', 'lastServiced', 'nextService'];
-    const body = r.rows.map(x => '<tr>' + r.cols.map((c, k) => '<td' + (c.kind !== 'text' ? ' class="num"' : NW.includes(c.key) ? ' class="nw"' : '') + '>' + cell(c, x.cells[k]) + '</td>').join('') + '</tr>').join('');
-    const foot = Object.keys(r.totals).length ? '<tr class="totals">' + r.cols.map((c, k) => '<td' + (c.kind !== 'text' ? ' class="num"' : '') + '>' + (c.key in r.totals ? (c.kind === 'money' ? money(r.totals[c.key]) : String(r.totals[c.key])) : (k === 0 ? 'Total' : '')) + '</td>').join('') + '</tr>' : '';
     box.innerHTML = '<h2>Custom report <span class="muted" style="font-size:.9rem">' + r.rows.length + ' model' + (r.rows.length === 1 ? '' : 's') + (units !== r.rows.length ? ', ' + units + ' units' : '') + ' · ' + esc(today()) + '</span></h2>' +
-      (r.rows.length ? '<div class="tablewrap"><table class="crtable"><tr>' + head + '</tr>' + body + foot + '</table></div>' : '<div class="empty">No models match these filters.</div>');
+      (r.rows.length ? '<div class="tablewrap"><table class="crtable">' + reportTableHtml(r, 'cr-sort', false) + '</table></div>' : '<div class="empty">No models match these filters.</div>');
   }
 
   /* ---------------- settings ---------------- */
@@ -962,6 +992,12 @@
     'delete-wish'(el) { const w = find('wishlist', el.dataset.id); if (w && confirm('Remove “' + w.name + '” from the wish list?')) { remove('wishlist', w.id); render(); } },
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
+    'set-cview'(el) { settings.collectionView = el.dataset.v === 'table' ? 'table' : 'cards'; saveSettings(); render(); },
+    'tv-cols'() { showTvCols(); },
+    'tv-sort'(el) { const tv = tvSettings(), k = el.dataset.key; saveTv({ sort: k, dir: tv.sort === k && tv.dir === 'asc' ? 'desc' : 'asc' }); renderResults(); },
+    'tv-all'() { saveTv({ cols: C.CUSTOM_COLUMNS.map(x => x[0]) }); $$('[data-tvcol]').forEach(b => { b.checked = true; }); renderResults(); },
+    'tv-none'() { saveTv({ cols: [] }); $$('[data-tvcol]').forEach(b => { b.checked = false; }); renderResults(); },
+    'tv-default'() { saveTv({ cols: TV_DEFAULT.slice() }); $$('[data-tvcol]').forEach(b => { b.checked = TV_DEFAULT.includes(b.dataset.tvcol); }); renderResults(); },
     'cr-sort'(el) { const cr = crSettings(), k = el.dataset.key; saveCr({ sort: k, dir: cr.sort === k && cr.dir === 'asc' ? 'desc' : 'asc' }); renderCustom(); },
     'cr-all'() { saveCr({ cols: C.CUSTOM_COLUMNS.map(x => x[0]) }); $$('[data-crcol]').forEach(b => { b.checked = true; }); renderCustom(); },
     'cr-none'() { saveCr({ cols: [] }); $$('[data-crcol]').forEach(b => { b.checked = false; }); renderCustom(); },
@@ -1013,7 +1049,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.closest && e.target.closest('.pickadd')) { e.preventDefault(); pickAdd(e.target.name.replace(/__new$/, '')); return; }
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.card[data-action]')) { e.preventDefault(); showItem(e.target.dataset.id); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.card[data-action], tr.rowlink')) { e.preventDefault(); showItem(e.target.dataset.id); }
   });
   function onFilter(e) {
     const k = e.target.dataset && e.target.dataset.filter; if (!k) return;
@@ -1038,6 +1074,7 @@
     if (e.target.matches && e.target.matches('[data-lbloutline]')) { ui.labels.outline = e.target.checked; return; }
     if (e.target.name === 'type' && e.target.form) { applyTypeShows(e.target.form); return; }
     if (e.target.dataset && e.target.dataset.cr) { crFilters()[e.target.dataset.cr] = e.target.value; renderCustom(); return; }
+    if (e.target.dataset && e.target.dataset.tvcol) { const cols = new Set(tvSettings().cols); if (e.target.checked) cols.add(e.target.dataset.tvcol); else cols.delete(e.target.dataset.tvcol); saveTv({ cols: [...cols] }); renderResults(); return; }
     if (e.target.dataset && e.target.dataset.crcol) { const cols = new Set(crSettings().cols); if (e.target.checked) cols.add(e.target.dataset.crcol); else cols.delete(e.target.dataset.crcol); saveCr({ cols: [...cols] }); renderCustom(); return; }
     if (e.target.dataset && e.target.dataset.pick) {
       const box = e.target.nextElementSibling;

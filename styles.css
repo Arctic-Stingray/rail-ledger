@@ -181,3 +181,11 @@ label.inline input { width: auto; min-height: 0; }
 @media print { .crtable { font-size: 9pt; } .crtable th, .crtable td { padding: 3px 5px; } }
 .crfilters select { width: auto; flex: 0 1 190px; }
 .crtable td.num, .crtable td.nw { white-space: nowrap; }
+
+/* collection table view (v3.10) */
+.viewtoggle { margin: 0; gap: 4px; }
+.ctable tr.rowlink { cursor: pointer; }
+.ctable tr.rowlink:hover td, .ctable tr.rowlink:focus td { background: rgba(31, 58, 77, .06); }
+.ctable th, .ctable td { padding: 7px 9px; }
+.ctable td:first-child { min-width: 200px; }
+.ctable { font-size: .92rem; }
