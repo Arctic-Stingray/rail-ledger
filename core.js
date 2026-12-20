@@ -361,12 +361,73 @@
     };
   }
 
+  /* ---------- QR labels (v3.5) ---------- */
+  // Avery 5160 / 8160 / 18660 / 5260 sheet, US Letter, in inches: 3 across, 10 down, 1" x 2-5/8".
+  const LABEL_SHEET = { name: 'Avery 5160', pageW: 8.5, pageH: 11, cols: 3, rows: 10, w: 2.625, h: 1, left: 0.1875, top: 0.5, pitchX: 2.75, pitchY: 1 };
+  const PER_SHEET = LABEL_SHEET.cols * LABEL_SHEET.rows;
+  // Lays labels out across sheets. start = first free position on the first sheet (1-30, across then down).
+  function labelSlots(count, start) {
+    const out = []; let pos = Math.min(PER_SHEET, Math.max(1, Math.floor(start) || 1)) - 1, page = 0;
+    for (let n = 0; n < count; n++) {
+      if (pos >= PER_SHEET) { page++; pos = 0; }
+      const col = pos % LABEL_SHEET.cols, row = Math.floor(pos / LABEL_SHEET.cols);
+      out.push({ page, pos: pos + 1, col, row, x: LABEL_SHEET.left + col * LABEL_SHEET.pitchX, y: LABEL_SHEET.top + row * LABEL_SHEET.pitchY });
+      pos++;
+    }
+    return out;
+  }
+  // QR payload: the app's own address plus #b=<location> (storage box/shelf) or #m=<model id>.
+  function labelLink(base, kind, value) { return String(base).replace(/#.*$/, '') + '#' + (kind === 'item' ? 'm' : 'b') + '=' + encodeURIComponent(value); }
+  function parseLabelLink(text) {
+    const m = String(text || '').match(/#(b|m)=([^#&]+)/);
+    if (!m) return null;
+    let v; try { v = decodeURIComponent(m[2]); } catch (e) { return null; }
+    v = v.trim(); if (!v) return null;
+    return { kind: m[1] === 'm' ? 'item' : 'location', value: v };
+  }
+  function sameLocation(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase() && String(a || '').trim() !== ''; }
+  function itemsAt(items, loc) { return live(items).filter(i => sameLocation(i.location, loc)); }
+  function locationCounts(items) {
+    const m = new Map();
+    for (const i of live(items)) {
+      const l = String(i.location || '').trim(); if (!l) continue;
+      const k = l.toLowerCase(), e = m.get(k) || { location: l, records: 0, units: 0 };
+      e.records++; e.units += qty(i); m.set(k, e);
+    }
+    return [...m.values()].sort((a, b) => a.location.localeCompare(b.location, undefined, { numeric: true }));
+  }
+
+  /* ---------- "Do I own this?" shop search (v3.5) ---------- */
+  // Ignores spaces, dashes and case, so "AT-1234", "at 1234" and "AT1234" all match.
+  function ownSearch(data, q, limit) {
+    const tokens = String(q || '').split(/\s+/).map(norm).filter(Boolean), whole = norm(q);
+    if (!whole) return { items: [], preorders: [], wishlist: [] };
+    const fieldsFor = { items: ['name', 'manufacturer', 'productCode', 'railroad', 'livery', 'scale', 'era', 'type', 'notes'], preorders: ['name', 'manufacturer', 'productCode', 'scale', 'type', 'vendor', 'notes'], wishlist: ['name', 'manufacturer', 'productCode', 'scale', 'type', 'vendor', 'notes'] };
+    const out = {};
+    for (const t of ['items', 'preorders', 'wishlist']) {
+      const hits = [];
+      for (const r of live(data && data[t])) {
+        const code = norm(r.productCode), hay = fieldsFor[t].map(k => norm(r[k])).join(' ');
+        let score = 0;
+        if (code && code === whole) score = 4;
+        else if (code && whole.length >= 3 && code.includes(whole)) score = 3;
+        else if (tokens.every(tk => hay.includes(tk))) score = 2;
+        else if (whole.length >= 3 && hay.replace(/ /g, '').includes(whole)) score = 1;
+        if (score) hits.push({ r, score });
+      }
+      hits.sort((a, b) => b.score - a.score || String(a.r.name || '').localeCompare(String(b.r.name || '')));
+      out[t] = hits.slice(0, limit || 50).map(h => Object.assign({ match: h.score >= 3 ? 'code' : 'text' }, { record: h.r }));
+    }
+    return out;
+  }
+
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
     insuranceReport, summaryBy, preorderSummary, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
-    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder
+    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
+    LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch
   };
 });

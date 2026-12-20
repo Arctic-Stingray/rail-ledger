@@ -114,3 +114,53 @@ legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
 .picklist { list-style: none; margin: 10px 0 0; padding: 0; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
 .picklist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .picklist li:last-child { border-bottom: 0; }
+
+/* QR labels, scanner, shop check (v3.5) */
+.seg { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 12px; }
+.seg .btn.on { background: var(--brand); color: var(--panel); border-color: var(--brand); font-weight: 600; }
+.lblwrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.lblside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; position: sticky; top: 10px; }
+.lblside details { margin-top: 10px; } .lblside summary { cursor: pointer; color: var(--muted); }
+label.inline { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+label.inline input { width: auto; min-height: 0; }
+.checklist { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); max-height: 60vh; overflow: auto; }
+.checklist li { border-bottom: 1px solid var(--line); } .checklist li:last-child { border-bottom: 0; }
+.checklist label { display: flex; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; }
+.checklist input { width: 20px; height: 20px; min-height: 0; flex: none; }
+.sheet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; background: var(--bg); padding: 6px; border-radius: 6px; border: 1px solid var(--line); }
+.sheet .cell { height: 20px; border: 1px solid var(--line); background: var(--panel); border-radius: 3px; font-size: .7rem; padding: 0; cursor: pointer; color: var(--ink); }
+.sheet .cell.used { background: repeating-linear-gradient(45deg, var(--line), var(--line) 3px, transparent 3px, transparent 6px); }
+.sheet .cell.fill { background: color-mix(in srgb, var(--accent) 35%, var(--panel)); }
+.sheet .cell.start { outline: 2px solid var(--brand); }
+.scanbox { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; }
+.scanbox video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanbox .aim { position: absolute; inset: 18% 25%; border: 3px solid rgba(255,255,255,.85); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); }
+.boxlist { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.boxlist li { border-bottom: 1px solid var(--line); } .boxlist li:last-child { border-bottom: 0; }
+.boxlist button { all: unset; box-sizing: border-box; display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 12px; cursor: pointer; }
+.boxlist button:hover, .boxlist button:focus-visible { background: var(--bg); }
+.boxlist .ic { font-size: 1.4rem; width: 28px; text-align: center; flex: none; }
+.shopbar { display: flex; gap: 8px; } .shopbar input { font-size: 1.25rem; min-height: 52px; } .shopbar .btn { flex: none; }
+.verdict { margin: 14px 0 4px; padding: 14px 16px; border-radius: var(--radius); font-size: 1.25rem; font-weight: 700; background: var(--panel); border: 1px solid var(--line); }
+.verdict.yes { background: color-mix(in srgb, var(--ok) 20%, var(--panel)); border-color: var(--ok); }
+.verdict.maybe { background: color-mix(in srgb, var(--warn) 20%, var(--panel)); border-color: var(--warn); }
+.verdict.no { background: color-mix(in srgb, var(--bad) 12%, var(--panel)); }
+#printsheet { display: none; }
+.lblpage { position: relative; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
+.lblpage:last-child { break-after: auto; page-break-after: auto; }
+.lbl { position: absolute; width: 2.625in; height: 1in; box-sizing: border-box; display: flex; align-items: center; gap: 0.06in; padding: 0 0.1in 0 0.07in; color: #000; font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; overflow: hidden; }
+.lbl.outline { outline: 0.5pt dashed #888; outline-offset: -0.5pt; border-radius: 0.06in; }
+.lbl .qr { width: 0.86in; height: 0.86in; flex: none; }
+.lbl .lt { min-width: 0; display: flex; flex-direction: column; gap: 1pt; line-height: 1.12; }
+.lbl .lt b { font-size: 11pt; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lbl .lt b.long { font-size: 9pt; }
+.lbl .lt span { font-size: 7pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbl .lt small { font-size: 6pt; color: #555; letter-spacing: .04em; text-transform: uppercase; }
+@media print {
+  body.printlabels #app, body.printlabels dialog, body.printlabels #toast, body.printlabels #updatebar { display: none !important; }
+  html, body.printlabels { height: auto; }
+  body.printlabels { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.printlabels #printsheet { display: block; }
+}
+@media (max-width: 980px) { .lblwrap { grid-template-columns: 1fr; } .lblside { position: static; } }
+.checklist label { font-size: 1rem; color: var(--ink); margin: 0; }

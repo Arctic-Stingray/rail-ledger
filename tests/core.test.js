@@ -220,3 +220,50 @@ test('import maps decoder brand, type and version headers', () => {
   const r = C.importCSV('Name,DCC Manufacturer,Decoder Type,Decoder Version\nGP38,SoundTraxx,Blunami,1.2\n', C.ITEM_COLUMNS).records[0];
   assert.equal(r.decoder, 'SoundTraxx'); assert.equal(r.decoderType, 'Blunami'); assert.equal(r.decoderVersion, '1.2');
 });
+
+test('labels: Avery 5160 slots start mid-sheet and roll onto a new sheet', () => {
+  const s = C.labelSlots(5, 28);
+  assert.deepEqual(s.map(x => [x.page, x.pos]), [[0, 28], [0, 29], [0, 30], [1, 1], [1, 2]]);
+  assert.equal(s[0].col, 0); assert.equal(s[0].row, 9);
+  assert.ok(Math.abs(s[0].x - 0.1875) < 1e-9 && Math.abs(s[0].y - 9.5) < 1e-9);
+  assert.ok(Math.abs(s[2].x - (0.1875 + 2 * 2.75)) < 1e-9);
+  // last label's right edge stays inside the 8.5" page
+  assert.ok(s[2].x + C.LABEL_SHEET.w <= C.LABEL_SHEET.pageW);
+  assert.equal(C.labelSlots(1, 99)[0].pos, 30);
+  assert.equal(C.labelSlots(1, 0)[0].pos, 1);
+});
+
+test('labels: QR link round-trips locations and model ids', () => {
+  const base = 'https://arctic-stingray.github.io/rail-ledger/';
+  const a = C.labelLink(base + '#old', 'location', 'Tote 3 / Shelf B & more');
+  assert.ok(a.startsWith(base + '#b='));
+  assert.deepEqual(C.parseLabelLink(a), { kind: 'location', value: 'Tote 3 / Shelf B & more' });
+  assert.deepEqual(C.parseLabelLink(C.labelLink(base, 'item', 'abc-123')), { kind: 'item', value: 'abc-123' });
+  assert.equal(C.parseLabelLink('https://example.com/'), null);
+  assert.equal(C.parseLabelLink(base + '#b=%E0%A4%A'), null);
+});
+
+test('labels: locations are grouped case-insensitively with counts', () => {
+  const items = [{ id: '1', location: 'Tote 2', quantity: 2 }, { id: '2', location: 'tote 2 ' }, { id: '3', location: 'Tote 10' }, { id: '4', location: '' }, { id: '5', location: 'Tote 2', deleted: true }];
+  const c = C.locationCounts(items);
+  assert.deepEqual(c.map(x => [x.location, x.records, x.units]), [['Tote 2', 2, 3], ['Tote 10', 1, 1]]);
+  assert.deepEqual(C.itemsAt(items, 'TOTE 2').map(i => i.id), ['1', '2']);
+  assert.equal(C.sameLocation('', ''), false);
+});
+
+test('shop search: product codes match ignoring dashes, spaces and case', () => {
+  const data = {
+    items: [{ id: 'a', name: 'GP38-2 Conrail', manufacturer: 'Athearn', productCode: 'ATH-G1234' }, { id: 'b', name: 'SD40-2 BNSF', manufacturer: 'Kato', productCode: '37-6789' }, { id: 'z', name: 'gone', productCode: 'ATHG1234', deleted: true }],
+    preorders: [{ id: 'p', name: 'ES44AC UP', manufacturer: 'ScaleTrains', productCode: 'SXT-100', status: 'Ordered' }],
+    wishlist: [{ id: 'w', name: 'Caboose', manufacturer: 'Athearn', productCode: 'ATH-555' }]
+  };
+  const r = C.ownSearch(data, 'ath g1234');
+  assert.deepEqual(r.items.map(x => x.record.id), ['a']);
+  assert.equal(r.items[0].match, 'code');
+  assert.deepEqual(C.ownSearch(data, '376789').items.map(x => x.record.id), ['b']);
+  assert.deepEqual(C.ownSearch(data, 'athearn').wishlist.map(x => x.record.id), ['w']);
+  assert.deepEqual(C.ownSearch(data, 'sxt100').preorders.map(x => x.record.id), ['p']);
+  assert.deepEqual(C.ownSearch(data, 'conrail gp38').items.map(x => x.record.id), ['a']);
+  assert.equal(C.ownSearch(data, 'nothing here').items.length, 0);
+  assert.equal(C.ownSearch(data, '  ').items.length, 0);
+});

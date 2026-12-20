@@ -16,9 +16,9 @@
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
   let data = C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())));
-  let settings = Object.assign({ currency: '$', highValue: 200, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
+  let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
-  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' } };
+  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, extra: [], q: '', start: 1, outline: false } };
 
   function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
   function persistLocal() { try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
@@ -420,7 +420,7 @@
       '<select data-filter="type" aria-label="Type"><option value="">All types</option>' + types.map(t => '<option' + (t === ui.type ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
       '<select data-filter="scale" aria-label="Scale"><option value="">All scales</option>' + scales.map(t => '<option' + (t === ui.scale ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
       '<select data-filter="sort" aria-label="Sort"><option value="name"' + (ui.sort === 'name' ? ' selected' : '') + '>Sort: name</option><option value="recent"' + (ui.sort === 'recent' ? ' selected' : '') + '>Sort: newest</option><option value="value"' + (ui.sort === 'value' ? ' selected' : '') + '>Sort: value</option><option value="location"' + (ui.sort === 'location' ? ' selected' : '') + '>Sort: location</option></select>' +
-      '<span class="spacer"></span><button class="btn primary" data-action="add-item">＋ Add model</button></div><div id="results"></div>';
+      '<span class="spacer"></span><button class="btn" data-action="scan">📷 Scan</button><button class="btn primary" data-action="add-item">＋ Add model</button></div><div id="results"></div>';
   }
   function renderResults() {
     const box = $('#results'); if (!box) return;
@@ -451,7 +451,7 @@
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
       '<form data-form="service" data-id="' + esc(i.id) + '" class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Add service entry</label><input id="sv_note" name="note" placeholder="Cleaned wheels, oiled gearbox…"></div><div><button class="btn" type="submit">Add entry</button></div></form></div>';
     dlg.innerHTML = '<div class="dlg-head"><h2>' + esc(i.name) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' + body +
-      '<div class="dlg-foot"><button class="btn danger" data-action="delete-item" data-id="' + esc(i.id) + '">Delete</button><span class="spacer"></span><button class="btn" data-action="clone-item" data-id="' + esc(i.id) + '">Clone</button><button class="btn primary" data-action="edit-item" data-id="' + esc(i.id) + '">Edit</button></div>';
+      '<div class="dlg-foot"><button class="btn danger" data-action="delete-item" data-id="' + esc(i.id) + '">Delete</button><span class="spacer"></span><button class="btn" data-action="label-item" data-id="' + esc(i.id) + '">🏷️ Label</button><button class="btn" data-action="clone-item" data-id="' + esc(i.id) + '">Clone</button><button class="btn primary" data-action="edit-item" data-id="' + esc(i.id) + '">Edit</button></div>';
     if (!dlg.open) dlg.showModal();
     hydratePhotos(dlg);
   }
@@ -610,8 +610,185 @@
       '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
   }
 
+  /* ---------------- QR labels, scanner, shop check (v3.5) ---------------- */
+  const appBase = () => location.origin + location.pathname;
+  function qrSvg(text) {
+    const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+    const n = q.getModuleCount(), m = 2; let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+    return '<svg class="qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 2 * m) + ' ' + (n + 2 * m) + '" shape-rendering="crispEdges" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
+  }
+  function labelEntries() {
+    const L = ui.labels;
+    if (L.kind === 'location') return labelLocations().filter(x => L.sel.location.has(x.location.toLowerCase()))
+      .map(x => ({ link: C.labelLink(appBase(), 'location', x.location), title: x.location, sub: 'Storage · scan to see what is inside', sub2: '' }));
+    return C.live(data.items).filter(i => L.sel.item.has(i.id)).sort(byName)
+      .map(i => ({ link: C.labelLink(appBase(), 'item', i.id), title: i.name || 'Untitled model', sub: [i.manufacturer, i.productCode].filter(Boolean).join(' · '), sub2: [i.scale, i.railroad, i.location ? '📍 ' + i.location : ''].filter(Boolean).join(' · ') }));
+  }
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true });
+  function labelLocations() {
+    const list = C.locationCounts(data.items), seen = new Set(list.map(x => x.location.toLowerCase()));
+    ui.labels.extra.forEach(l => { if (!seen.has(l.toLowerCase())) { seen.add(l.toLowerCase()); list.push({ location: l, records: 0, units: 0, extra: true }); } });
+    return list;
+  }
+  function labelHtml(e, slot, outline) {
+    const long = e.title.length > 26;
+    return '<div class="lbl' + (outline ? ' outline' : '') + '" style="left:' + slot.x + 'in;top:' + slot.y + 'in">' + qrSvg(e.link) +
+      '<div class="lt"><b class="' + (long ? 'long' : '') + '">' + esc(e.title) + '</b>' + (e.sub ? '<span>' + esc(e.sub) + '</span>' : '') + (e.sub2 ? '<span>' + esc(e.sub2) + '</span>' : '') + '<small>Rail Ledger</small></div></div>';
+  }
+  function printLabels() {
+    const entries = labelEntries(); if (!entries.length) return toast('Tick at least one label first.');
+    const slots = C.labelSlots(entries.length, ui.labels.start), S = C.LABEL_SHEET;
+    const nx = C.num(settings.labelNudgeX), ny = C.num(settings.labelNudgeY), pages = [];
+    slots.forEach((s, k) => { (pages[s.page] = pages[s.page] || []).push(labelHtml(entries[k], { x: s.x + nx, y: s.y + ny }, ui.labels.outline)); });
+    let sheet = $('#printsheet'); if (!sheet) { sheet = document.createElement('div'); sheet.id = 'printsheet'; document.body.appendChild(sheet); }
+    sheet.innerHTML = pages.map(p => '<div class="lblpage" style="width:' + S.pageW + 'in;height:' + S.pageH + 'in">' + p.join('') + '</div>').join('');
+    let st = $('#labelpagestyle'); if (!st) { st = document.createElement('style'); st.id = 'labelpagestyle'; document.head.appendChild(st); }
+    st.textContent = '@page { size: 8.5in 11in; margin: 0; }';
+    document.body.classList.add('printlabels');
+    const done = () => { document.body.classList.remove('printlabels'); st.textContent = ''; sheet.innerHTML = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 50);
+  }
+  function viewLabels() {
+    const L = ui.labels, isLoc = L.kind === 'location';
+    return '<p class="muted">For 1" × 2⅝" address labels, 30 per sheet: Avery 5160 (laser) or 8160 / 18660 (inkjet). Print from your Mac at 100% scale. Scan a label with the 📷 Scan button to open that box or model.</p>' +
+      '<div class="seg" role="group" aria-label="Label kind"><button class="btn' + (isLoc ? ' on' : '') + '" data-action="lbl-kind" data-kind="location" aria-pressed="' + isLoc + '">📍 Storage boxes and shelves</button><button class="btn' + (!isLoc ? ' on' : '') + '" data-action="lbl-kind" data-kind="item" aria-pressed="' + !isLoc + '">🚂 Models</button></div>' +
+      '<div class="lblwrap"><div class="lblpick">' +
+      (isLoc ? '<form data-form="lbl-extra" class="shopbar"><input name="loc" placeholder="Add a box or shelf name not used yet" aria-label="New box or shelf name" maxlength="60"><button class="btn" type="submit">Add</button></form>'
+        : '<div class="row"><input type="search" data-lblq placeholder="Search models" value="' + esc(L.q) + '" aria-label="Search models"></div>') +
+      '<div class="row" style="margin:8px 0"><button class="btn small" data-action="lbl-all">Select all shown</button><button class="btn small" data-action="lbl-none">Clear</button></div><div id="lbllist"></div></div>' +
+      '<div class="lblside" id="lblside"></div></div>';
+  }
+  function labelListItems() {
+    const q = ui.labels.q.trim().toLowerCase();
+    return C.live(data.items).filter(i => !q || [i.name, i.manufacturer, i.productCode, i.location, i.railroad].join(' ').toLowerCase().includes(q)).sort(byName);
+  }
+  function renderLabelList() {
+    const box = $('#lbllist'); if (!box) return;
+    const L = ui.labels;
+    if (L.kind === 'location') {
+      const list = labelLocations();
+      box.innerHTML = list.length ? '<ul class="checklist">' + list.map(x => { const k = x.location.toLowerCase(); return '<li><label><input type="checkbox" data-lbl="location" value="' + esc(k) + '"' + (L.sel.location.has(k) ? ' checked' : '') + '><span><b>' + esc(x.location) + '</b><span class="muted"> · ' + (x.extra ? 'empty for now' : x.records + ' model' + (x.records === 1 ? '' : 's')) + '</span></span></label></li>'; }).join('') + '</ul>'
+        : '<div class="empty">No storage locations yet. Fill in “Storage location / box” on your models, or add a name above.</div>';
+    } else {
+      const list = labelListItems();
+      box.innerHTML = list.length ? '<ul class="checklist">' + list.map(i => '<li><label><input type="checkbox" data-lbl="item" value="' + esc(i.id) + '"' + (L.sel.item.has(i.id) ? ' checked' : '') + '><span><b>' + esc(i.name) + '</b><span class="muted"> · ' + esc([i.manufacturer, i.productCode, i.location ? '📍 ' + i.location : ''].filter(Boolean).join(' · ')) + '</span></span></label></li>').join('') + '</ul>'
+        : '<div class="empty">No models match.</div>';
+    }
+    renderLabelSide();
+  }
+  function renderLabelSide() {
+    const box = $('#lblside'); if (!box) return;
+    const L = ui.labels, n = labelEntries().length, slots = C.labelSlots(n, L.start), sheets = n ? slots[slots.length - 1].page + 1 : 0;
+    const onFirst = new Map(slots.filter(s => s.page === 0).map((s, k) => [s.pos, k + 1]));
+    let cells = '';
+    for (let p = 1; p <= C.PER_SHEET; p++) cells += '<button type="button" class="cell' + (p < L.start ? ' used' : onFirst.has(p) ? ' fill' : '') + (p === L.start ? ' start' : '') + '" data-action="lbl-start" data-pos="' + p + '" aria-label="Start at position ' + p + '">' + (p < L.start ? '' : onFirst.has(p) ? onFirst.get(p) : '') + '</button>';
+    const r = Math.ceil(L.start / 3), c = (L.start - 1) % 3 + 1;
+    box.innerHTML = '<h3 class="section" style="margin-top:0">Sheet</h3><p class="muted">Tap the first empty label on your sheet. Grey ones are already used.</p><div class="sheet">' + cells + '</div>' +
+      '<p>Start: row ' + r + ', column ' + c + '<br><b>' + n + ' label' + (n === 1 ? '' : 's') + '</b>' + (sheets > 1 ? ' on ' + sheets + ' sheets' : '') + '</p>' +
+      '<label class="inline"><input type="checkbox" data-lbloutline' + (L.outline ? ' checked' : '') + '> Draw outlines (for a test on plain paper)</label>' +
+      '<details><summary>Printer alignment</summary><p class="muted">Print a test on plain paper, hold it over a label sheet against a light, and nudge if the boxes are off. Inches; negative moves left or up.</p><form data-form="lbl-nudge" class="grid">' +
+      fld('labelNudgeX', 'Move right', settings.labelNudgeX || 0, { type: 'number', step: '0.01' }) + fld('labelNudgeY', 'Move down', settings.labelNudgeY || 0, { type: 'number', step: '0.01' }) + '<div><button class="btn" type="submit">Save</button></div></form></details>' +
+      '<div class="row" style="margin-top:12px"><button class="btn primary" data-action="lbl-print"' + (n ? '' : ' disabled') + '>🖨️ Print labels</button></div>' +
+      '<p class="muted">In the print window choose US Letter, Scale 100% (not “fit to page”) and turn off headers and footers.</p>';
+  }
+
+  /* scanner */
+  let scan = null;
+  function loadJsQR() {
+    if (window.jsQR) return Promise.resolve();
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/jsqr.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  }
+  function stopScan() { if (!scan) return; scan.stop = true; (scan.stream ? scan.stream.getTracks() : []).forEach(t => t.stop()); scan = null; }
+  async function openScanner() {
+    openDialog('Scan a label', '<div class="dlg-body"><div class="scanbox"><video id="scanvid" playsinline muted autoplay></video><div class="aim"></div></div><p id="scanmsg" class="muted">Point the camera at a Rail Ledger label.</p></div>');
+    const msg = $('#scanmsg');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'This browser cannot use the camera here.'; return; }
+    stopScan(); const me = scan = { stop: false };
+    try {
+      me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      if (me.stop) { me.stream.getTracks().forEach(t => t.stop()); return; }
+      const v = $('#scanvid'); v.srcObject = me.stream; await v.play();
+      let detector = null;
+      try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+      if (!detector) await loadJsQR();
+      const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+      const tick = async () => {
+        if (me.stop) return;
+        let text = '';
+        try {
+          if (v.videoWidth) {
+            if (detector) { const r = await detector.detect(v); if (r[0]) text = r[0].rawValue; }
+            else {
+              const k = Math.min(1, 800 / v.videoWidth); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+              ctx.drawImage(v, 0, 0, cv.width, cv.height); const img = ctx.getImageData(0, 0, cv.width, cv.height);
+              const r = window.jsQR(img.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
+            }
+          }
+        } catch (e) { /* keep trying */ }
+        if (me.stop) return;
+        if (text) {
+          const t = C.parseLabelLink(text);
+          if (t) { stopScan(); openLabelTarget(t); return; }
+          msg.textContent = 'That code is not a Rail Ledger label.';
+        }
+        setTimeout(tick, 120);
+      };
+      tick();
+    } catch (err) {
+      stopScan();
+      msg.textContent = err && err.name === 'NotAllowedError' ? 'Camera access was turned down. Allow the camera for Rail Ledger (iPad: Settings ▸ Safari ▸ Camera) and try again.' : 'Could not start the camera.';
+    }
+  }
+  dlg.addEventListener('close', stopScan);
+  function openLabelTarget(t) {
+    if (t.kind === 'item') {
+      if (find('items', t.value)) return showItem(t.value);
+      return openDialog('Model not found', '<div class="dlg-body"><p>' + (C.live(data.items).length ? 'That model is not in this collection. It may have been deleted.' : noDataHint()) + '</p></div>');
+    }
+    showBox(t.value);
+  }
+  function noDataHint() { return 'This copy of Rail Ledger has no models yet. On iPad, open Rail Ledger from your Home Screen and use 📷 Scan there, or sign in to Google here under Settings.'; }
+  function showBox(loc) {
+    const list = C.itemsAt(data.items, loc).sort(byName); if (list.length) loc = list[0].location.trim();
+    const units = list.reduce((s, i) => s + C.qty(i), 0);
+    const rows = list.map(i => '<li><button type="button" data-action="open-item" data-id="' + esc(i.id) + '"><span class="ic">' + iconFor(i.type) + '</span><span><b>' + esc(i.name) + '</b>' + (C.qty(i) > 1 ? ' <span class="muted">×' + C.qty(i) + '</span>' : '') + '<br><span class="muted">' + esc([i.manufacturer, i.productCode, i.scale].filter(Boolean).join(' · ')) + '</span></span></button></li>').join('');
+    openDialog('📍 ' + loc, '<div class="dlg-body">' + (list.length ? '<p>' + list.length + ' model' + (list.length === 1 ? '' : 's') + (units !== list.length ? ', ' + units + ' units' : '') + '</p><ul class="boxlist">' + rows + '</ul>'
+      : '<p>' + (C.live(data.items).length ? 'Nothing is stored at “' + esc(loc) + '” right now.' : noDataHint()) + '</p>') + '</div>',
+      '<button class="btn" data-action="scan">📷 Scan another</button><span class="spacer"></span><button class="btn" data-action="label-box" data-loc="' + esc(loc) + '">🏷️ Label</button>');
+  }
+  function handleHash() {
+    const t = C.parseLabelLink(location.hash); if (!t) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    openLabelTarget(t);
+  }
+
+  /* shop check */
+  function viewShop() {
+    return '<div class="shopbar"><input type="search" id="shopq" placeholder="Product code, name or maker" value="' + esc(ui.shopq) + '" aria-label="Do I own this?" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" data-action="scan">📷 Scan label</button></div>' +
+      '<div id="shopres"></div><p class="muted">Works offline. Searches models, pre-orders and the wish list on this device' + (settings.lastSync ? ' (last synced ' + esc(new Date(settings.lastSync).toLocaleString()) + ')' : '') + '. Dashes, spaces and capitals in product codes don’t matter.</p>';
+  }
+  function renderShop() {
+    const box = $('#shopres'); if (!box) return;
+    const q = ui.shopq.trim(); if (!q) { box.innerHTML = '<div class="verdict">Type a product code or name.</div>'; return; }
+    const r = C.ownSearch(data, q), owned = r.items, po = r.preorders.filter(x => C.OUTSTANDING.includes(x.record.status || 'Ordered')), wish = r.wishlist;
+    const exact = owned.some(x => x.match === 'code');
+    let verdict;
+    if (exact) { const u = owned.filter(x => x.match === 'code').reduce((s, x) => s + C.qty(x.record), 0); verdict = '<div class="verdict yes">✅ You own this' + (u > 1 ? ' (' + u + ' units)' : '') + '</div>'; }
+    else if (owned.length) verdict = '<div class="verdict maybe">🤔 ' + owned.length + ' possible match' + (owned.length === 1 ? '' : 'es') + ' in your collection</div>';
+    else if (po.length) verdict = '<div class="verdict maybe">📦 Already on order</div>';
+    else verdict = '<div class="verdict no">❌ Not in your collection' + (wish.length ? ', but it is on your wish list' : '') + '</div>';
+    const row = (inner, action, id) => '<li><button type="button"' + (action ? ' data-action="' + action + '" data-id="' + esc(id) + '"' : '') + '>' + inner + '</button></li>';
+    const sub = rec => esc([rec.manufacturer, rec.productCode, rec.scale].filter(Boolean).join(' · '));
+    box.innerHTML = verdict +
+      (owned.length ? '<h3 class="section">Owned</h3><ul class="boxlist">' + owned.map(x => { const i = x.record; return row('<span class="ic">' + iconFor(i.type) + '</span><span><b>' + esc(i.name) + '</b>' + (C.qty(i) > 1 ? ' <span class="muted">×' + C.qty(i) + '</span>' : '') + '<br><span class="muted">' + sub(i) + (i.location ? ' · 📍 ' + esc(i.location) : '') + (i.purchasePrice !== '' && i.purchasePrice != null ? ' · paid ' + money(i.purchasePrice) : '') + '</span></span>', 'open-item', i.id); }).join('') + '</ul>' : '') +
+      (po.length ? '<h3 class="section">On order</h3><ul class="boxlist">' + po.map(x => { const p = x.record; return row('<span class="ic">📦</span><span><b>' + esc(p.name) + '</b><br><span class="muted">' + sub(p) + ' · ' + esc(p.status || 'Ordered') + (p.vendor ? ' · ' + esc(p.vendor) : '') + (p.expectedDelivery ? ' · due ' + esc(p.expectedDelivery) : '') + '</span></span>', 'edit-preorder', p.id); }).join('') + '</ul>' : '') +
+      (wish.length ? '<h3 class="section">Wish list</h3><ul class="boxlist">' + wish.map(x => { const w = x.record; return row('<span class="ic">⭐</span><span><b>' + esc(w.name) + '</b><br><span class="muted">' + sub(w) + (w.price !== '' && w.price != null ? ' · ' + money(w.price) : '') + '</span></span>', 'edit-wish', w.id); }).join('') + '</ul>' : '');
+  }
+
   /* ---------------- shell ---------------- */
-  const VIEWS = [['collection', '🚂', 'Collection'], ['preorders', '📦', 'Pre-orders'], ['wishlist', '⭐', 'Wish list'], ['service', '🔧', 'Service'], ['reports', '📊', 'Reports'], ['settings', '⚙️', 'Settings']];
+  const VIEWS = [['collection', '🚂', 'Collection'], ['shop', '🔎', 'Shop check'], ['preorders', '📦', 'Pre-orders'], ['wishlist', '⭐', 'Wish list'], ['service', '🔧', 'Service'], ['reports', '📊', 'Reports'], ['labels', '🏷️', 'Labels'], ['settings', '⚙️', 'Settings']];
   function renderNav() {
     const openPO = C.preorderSummary(data.preorders, today()).count, overdue = serviceList().filter(x => x.d.overdue).length;
     const badge = { preorders: openPO, service: overdue };
@@ -621,9 +798,11 @@
     renderNav();
     const v = VIEWS.find(x => x[0] === ui.view) || VIEWS[0];
     $('#title').textContent = v[2];
-    const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings }[ui.view]();
+    const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings, shop: viewShop, labels: viewLabels }[ui.view]();
     $('#main').innerHTML = html;
     if (ui.view === 'collection') renderResults();
+    if (ui.view === 'shop') renderShop();
+    if (ui.view === 'labels') renderLabelList();
     renderChip();
   }
 
@@ -637,7 +816,15 @@
 
   /* ---------------- events ---------------- */
   const actions = {
-    nav(el) { ui.view = el.dataset.view; render(); window.scrollTo(0, 0); },
+    nav(el) { ui.view = el.dataset.view; render(); window.scrollTo(0, 0); if (ui.view === 'shop') { const q = $('#shopq'); if (q) q.focus(); } },
+    scan() { openScanner(); },
+    'label-item'(el) { ui.labels.kind = 'item'; ui.labels.sel.item.add(el.dataset.id); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); toast('Added to the labels to print'); },
+    'label-box'(el) { const l = el.dataset.loc; ui.labels.kind = 'location'; if (!C.itemsAt(data.items, l).length && !ui.labels.extra.includes(l)) ui.labels.extra.push(l); ui.labels.sel.location.add(l.trim().toLowerCase()); dlg.close(); ui.view = 'labels'; render(); window.scrollTo(0, 0); },
+    'lbl-kind'(el) { ui.labels.kind = el.dataset.kind; render(); },
+    'lbl-start'(el) { ui.labels.start = +el.dataset.pos; renderLabelSide(); },
+    'lbl-all'() { const L = ui.labels; if (L.kind === 'location') labelLocations().forEach(x => L.sel.location.add(x.location.toLowerCase())); else labelListItems().forEach(i => L.sel.item.add(i.id)); renderLabelList(); },
+    'lbl-none'() { ui.labels.sel[ui.labels.kind].clear(); renderLabelList(); },
+    'lbl-print'() { printLabels(); },
     'close-dlg'() { dlg.close(); },
     'add-item'() { editItem(null); },
     'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
@@ -718,6 +905,8 @@
   }
   document.addEventListener('input', e => {
     onFilter(e);
+    if (e.target.id === 'shopq') { ui.shopq = e.target.value; renderShop(); return; }
+    if (e.target.matches && e.target.matches('[data-lblq]')) { ui.labels.q = e.target.value; renderLabelList(); return; }
     if (e.target.id === 'pickfilter') { manageList(e.target.dataset.list, e.target.value); return; }
     const form = e.target.closest && e.target.closest('form[data-form]');
     if (form && (e.target.name === 'productCode' || e.target.name === 'manufacturer') && ['item', 'preorder', 'wish'].includes(form.dataset.form)) {
@@ -727,6 +916,8 @@
   });
   document.addEventListener('change', async e => {
     if (e.target.dataset && e.target.dataset.filter) return onFilter(e);
+    if (e.target.dataset && e.target.dataset.lbl) { const set = ui.labels.sel[e.target.dataset.lbl]; if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value); renderLabelSide(); return; }
+    if (e.target.matches && e.target.matches('[data-lbloutline]')) { ui.labels.outline = e.target.checked; return; }
     if (e.target.dataset && e.target.dataset.pick) {
       const box = e.target.nextElementSibling;
       if (e.target.value === ADD_NEW) { box.hidden = false; $('input', box).focus(); }
@@ -774,6 +965,13 @@
     } else if (kind === 'picklist') {
       const list = form.dataset.list, v = addToList(list, formValues(form).value);
       if (v) { manageList(list); render(); toast('Added “' + v + '”'); const i = $('input[name="value"]', dlg); if (i) i.focus(); }
+    } else if (kind === 'lbl-extra') {
+      const v = (formValues(form).loc || '').trim().slice(0, 60); if (!v) return;
+      if (!labelLocations().some(x => x.location.toLowerCase() === v.toLowerCase())) ui.labels.extra.push(v);
+      ui.labels.sel.location.add(v.toLowerCase()); render();
+    } else if (kind === 'lbl-nudge') {
+      const f = formValues(form), clamp = x => Math.max(-0.5, Math.min(0.5, C.num(x)));
+      settings.labelNudgeX = clamp(f.labelNudgeX); settings.labelNudgeY = clamp(f.labelNudgeY); saveSettings(); renderLabelSide(); toast('Alignment saved on this device');
     } else if (kind === 'prefs') {
       const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); saveSettings(); render(); toast('Saved');
     } else if (kind === 'folder') {
@@ -791,6 +989,8 @@
   /* ---------------- start ---------------- */
   render();
   drive.restore();
+  handleHash();
+  window.addEventListener('hashchange', handleHash);
   setStatus('', !settings.signedIn ? 'Saved on this device only' : drive.hasToken() ? 'Connecting…' : 'Reconnects to Google on your next tap');
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     // When a new upload has been installed in the background, offer a reload so the new version takes over.

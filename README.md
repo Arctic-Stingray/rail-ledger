@@ -13,6 +13,7 @@ It works offline. Edits are saved on the device first and synced to Drive when y
 | `index.html`, `styles.css`, `app.js` | The app |
 | `core.js` | Data logic (merging, CSV, reports), unit tested |
 | `config.js` | **You edit this**: your Google Client ID |
+| `lib/` | QR code maker and scanner (open source, works offline) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and install-to-Home-Screen |
 | `tests/core.test.js` | Run with `node --test tests/core.test.js` |
 
@@ -61,5 +62,9 @@ Records merge per item, and the most recent edit wins. If two people edit the **
 - **Manufacturer, Railroad / Railway, Era, Vendor, Decoder brand and Decoder type** are drop-downs (Decoder version # is a plain box). Pick **＋ Add new…** in the form to add a value, or manage the lists under **Settings ▸ Drop-down lists** (add, remove, search, and add values your records already use). The lists start from the spreadsheet's Data Validation sheet (decoder types start as Paragon 3, Paragon 4, Blunami, Econami, Tsunami) and sync through Drive. Removing a value never changes models that use it; they show it as "(not on list)".
 - Value fields (price, current value, replacement value) are **per unit**. Reports multiply by quantity.
 - Photos are resized to 1600 px JPEGs (a few hundred KB each) so Drive and the iPad stay fast.
-- Not included yet: AI identification from a photo, a built-in product database, QR/NFC storage labels, and a Chrome extension for saving wish-list items from shops.
+- **QR labels (Labels tab):** print labels for storage boxes and shelves (one per Storage location value; scanning lists what is inside) or for individual models (scanning opens the model). They fit 1" × 2⅝" address labels, 30 per sheet: Avery 5160 (laser), 8160 or 18660 (inkjet). Tap the first empty position to use a partly used sheet. Print from the Mac at 100% scale, US Letter, headers and footers off. If the print lands a little off, print a test with outlines on plain paper and set **Printer alignment**. QR codes are made on the device; nothing is sent anywhere.
+- **Scanning:** use **📷 Scan** inside the app (Collection or Shop check). It works offline. The iPad Camera app also reads the labels, but it opens them in Safari rather than the Home Screen app, so the in-app Scan button is the better choice.
+- **Shop check:** type a product code or name to see straight away whether you own it, have it on order, or have it on your wish list. Works offline from the copy on the device; dashes, spaces and capitals in product codes are ignored.
+- Third-party code in `lib/`: QR Code Generator by Kazuhiko Arase (MIT) and jsQR by Cosmo Wolfe (Apache 2.0).
+- Not included yet: AI identification from a photo, a built-in product database, NFC tags, and a Chrome extension for saving wish-list items from shops.
 - Keep a backup now and then: **Settings ▸ Full backup (JSON)** and the CSV exports.
