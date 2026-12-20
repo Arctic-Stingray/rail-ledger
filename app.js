@@ -6,6 +6,7 @@
   const SCOPE = 'https://www.googleapis.com/auth/drive';
   const LS_DATA = 'rl.data', LS_SET = 'rl.settings', LS_TOKEN = 'rl.token', LS_BASE = 'rl.syncbase', LS_CONFLICTS = 'rl.conflicts';
   const TYPE_ICON = { 'Locomotive': '🚂', 'Passenger car': '🚃', 'Freight car': '🚋', 'Multiple unit': '🚆', 'Caboose / Brake van': '🚞', 'Accessory': '🔩', 'Building': '🏠', 'Track / Turnout': '🛤️', 'Controller / DCC': '🎛️', 'Decoder': '💾', 'Other': '🧩' };
+  const APP_VERSION = window.RL_VERSION || '?';
   const SCALES = ['Z', 'N', 'TT', 'HO', 'OO', 'S', 'O', 'G', 'Other'];
 
   const $ = (s, el) => (el || document).querySelector(s);
@@ -549,6 +550,7 @@
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
       '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
+      '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b></p>' +
       '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
   }
 
@@ -557,7 +559,7 @@
   function renderNav() {
     const openPO = C.preorderSummary(data.preorders, today()).count, overdue = serviceList().filter(x => x.d.overdue).length;
     const badge = { preorders: openPO, service: overdue };
-    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48">Rail Ledger</div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('');
+    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48"><span>Rail Ledger<span class="ver">Version ' + esc(APP_VERSION) + '</span></span></div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('');
   }
   function render() {
     renderNav();
@@ -708,7 +710,18 @@
   render();
   drive.restore();
   setStatus('', !settings.signedIn ? 'Saved on this device only' : drive.hasToken() ? 'Connecting…' : 'Reconnects to Google on your next tap');
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    // When a new upload has been installed in the background, offer a reload so the new version takes over.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || $('#updatebar')) return;
+      const b = document.createElement('button'); b.id = 'updatebar'; b.type = 'button'; b.textContent = 'Update available. Tap to reload';
+      b.addEventListener('click', () => location.reload()); document.body.appendChild(b);
+    });
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
+    }).catch(() => { });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   // Reopened within the hour: the saved token still works, so sync straight away with no sign-in.
   if (settings.signedIn && drive.hasToken()) sync(false);
