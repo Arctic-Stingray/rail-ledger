@@ -1,0 +1,165 @@
+# Rail Ledger how-to guide
+
+For Rail Ledger version 3.11. Open the app at https://arctic-stingray.github.io/rail-ledger/
+
+Rail Ledger (version 3.11) keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
+
+## Open, install and update the app
+
+The app lives at [arctic-stingray.github.io/rail-ledger](https://arctic-stingray.github.io/rail-ledger/). Install it on each device so it opens like a normal app and keeps its data.
+
+- **iPad (Safari):** open the address, tap **Share**, then **Add to Home Screen**. This matters on iPad, because Safari can clear data for sites that are not installed after a few weeks unused.
+- **Mac (Safari):** open the address, then choose **File ▸ Add to Dock**.
+- **Mac (Chrome or Edge):** click the install icon at the right end of the address bar.
+
+The menu on the left has eight sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Reports**, **Labels** and **Settings**. The status chip at the top right shows the sync state and has a **Sync** button.
+
+**Updates install themselves.** The version number shows under the logo in the menu. While the app is open it checks for a new version every minute and when you tap Sync. When one arrives, an **Update available. Tap to reload** bar appears: tap it. You can also check by hand under **Settings ▸ About ▸ Check for updates**.
+
+**If the iPad stays on an old version,** close the Home Screen app fully (swipe it away in the app switcher), open it, and repeat once more. Two close-and-reopen rounds have fixed it every time so far.
+
+## Sign in with Google and sync
+
+Sign in once on each device so your edits reach Google Drive.
+
+1. Go to **Settings** and tap **Sign in with Google**.
+2. Pick your Google account.
+3. Google warns that the app is not verified. That is expected for a private family app. Tap **Advanced**, then **Continue** (it may say “Go to Rail Ledger”).
+4. Approve Drive access. The app creates or finds the Drive folder **Rail Ledger Collection**, which holds `collection.json` and your photos.
+
+**How syncing works.** Every edit is saved on the device first, so the app works offline. It syncs about 3 seconds after an edit, when you reopen the app, and when you tap **Sync**. In Settings the button reads **Sync now** once you are signed in.
+
+**Google’s one-hour sign-in.** Each Google sign-in lasts about an hour, and reopening the app within that hour syncs with no popup. After the hour, your next tap in the app quietly renews it with a quick Google popup. If that is blocked, the status chip asks you to **Tap Sync**: tap it and approve the popup. Nothing is lost in the meantime. Google may also ask for a full sign-in about once a week, because the app is in Testing mode.
+
+**Status messages you may see:** “Offline. Changes are saved on this device”, “Not synced yet. Tap Sync”, “Not connected to Google. Tap Sync to sign in”, “Syncing…” and “Synced” with a time.
+
+**Edited on two devices.** Records merge item by item. If the same model was changed on two devices between syncs, the app keeps the newest edit and shows an **Edited on two devices** box listing it. Tap **Use the other version** on any record to swap in the other edit, or **OK, keep these**. Settings also shows a **Review** link until you deal with it. Edits to different models never conflict. Deleted items stay as hidden markers for 90 days so the deletion reaches every device.
+
+**Sign out on this device** (in Settings) disconnects Google on that device only.
+
+## Everyday use
+
+### Collection
+
+This is the list of everything you own.
+
+- **Add:** tap **＋ Add model**, fill in what you know, then tap **Save**. Fields include name, type, manufacturer, product line, product code, UPC barcode, scale, railroad, road number, era, condition, storage location / box, price paid, current and replacement value, and photos (**📷 Add photos**).
+- **Type-specific fields:** locomotives and multiple units also get **Power** and **Locomotive type**. Cars get **Car class**.
+- **DCC:** DCC/sound, decoder version #, decoder brand, decoder type, loco address and CV settings.
+- **Asset ID:** each model gets the next number, such as INV-00162, when you save it. It is filled in automatically, and a number is never reused, even after a model is deleted.
+- **Drop-down lists:** most fields offer a list. If the value you want is missing, pick **＋ Add new…** and type it. It is added to the list for both devices.
+- **Cards or table:** switch between **▦ Cards** (photos) and **☰ Table** (rows). In table view, **☰ Columns** picks the columns, and tapping a heading sorts by it.
+- **Find:** use the search box (name, maker, code or location), the type and scale filters, and in Cards view the sort menu.
+- **Open a model:** tap it to see details, photos, CV settings and its service log. From there use **Edit**, **Clone** (copies it, handy for a second car of the same kind) or **Delete**.
+- **Duplicate warning:** if you type a product code you already own, the form shows “You already own…”.
+- Prices and values are **per unit**. Reports multiply by quantity.
+
+### Scan
+
+**📷 Scan** on the Collection page opens the camera.
+
+- Point it at a **Rail Ledger QR label** to open that box (with a list of the models in it) or that model.
+- Point it at the **barcode on a model’s box** (UPC or EAN). If one model has that barcode, it opens. Otherwise the app jumps to Shop check with the result, and offers **＋ Add a model with this barcode** if you own none.
+- On iPad, scan from inside the Home Screen app. The iPad Camera app opens labels in Safari instead, which does not see your collection.
+
+### Shop check
+
+Use this in a shop or at a show to avoid buying something twice. Type a product code, barcode, name or maker. It shows whether you **Own** it, have it **On order**, or have it on the **Wish list**. Dashes, spaces and capitals in codes do not matter, and it works offline.
+
+### Pre-orders
+
+Track models you have ordered but not received.
+
+- Tap **＋ Add pre-order** and enter cost each, quantity, deposit paid, vendor, vendor website link, date ordered, expected delivery and status.
+- The top of the page totals open orders, total on order, deposits paid, balance still to pay and orders past their expected date. Late orders show a red “days late” tag.
+- Use the filter to switch between **Open orders**, **Received / cancelled** and **All**.
+- **Received:** when a model arrives, tap **Received** on its row and confirm. The app marks the order received and adds the model to your Collection.
+- **Reminders:** a **📦 Pre-order reminders** panel appears at the top of every page when an open order is due within 7 days or is past its expected date. **Hide until tomorrow** dismisses it on that device. Change the 7 days under **Settings ▸ Preferences ▸ Pre-order reminder: days before expected delivery**.
+- **📅 Add to Calendar** (at the top for all orders, or on one row) downloads a calendar file. Open it to add an all-day event on the expected date, with alerts at 9 AM a week before and on the day.
+
+### Wish list
+
+Models you might buy.
+
+- Tap **＋ Add to wish list** and set a price and priority. The list sorts by priority.
+- Items you already own get a “you already own this” tag, which is useful to check in a shop.
+- Tap **Pre-order** on a row to turn it into a pre-order once you order it.
+
+### Service
+
+The maintenance schedule for your models.
+
+- To schedule a model, open it, tap **Edit** and set **Service every (months)**.
+- The Service page lists what is overdue or coming up. Tap **Serviced today** when you finish one.
+- To log work in detail, open the model, type a note under **Add service entry** (for example “Cleaned wheels, oiled gearbox”) and tap **Add entry**.
+
+### Reports
+
+Pick a report at the top:
+
+- **Insurance valuation:** totals plus a list of high-value items.
+- **Collection summary:** counts and values by type, scale, manufacturer and location.
+- **Pre-orders:** open orders, deposits and the balance to pay.
+- **Custom report:** under **Columns**, tick the fields you want, narrow it with the filters, and tap a heading to sort. Totals show at the bottom. **⬇︎ Export CSV** saves it as a spreadsheet. Your column and sort choices are remembered on that device.
+
+**🖨 Print / save PDF** prints the report on screen or saves a copy for the insurer.
+
+### Labels
+
+Print QR labels for storage boxes, shelves or single models. They fit 1" × 2⅝" address labels, 30 per sheet (Avery 5160 laser, or 8160 / 18660 inkjet). Print from the Mac.
+
+1. Choose **📍 Storage boxes and shelves** or **🚂 Models**.
+2. Tick the ones you want, or use **Select all shown**. For boxes, type a new name and tap **Save box** to add one that is still empty. Use **✎** to rename a box (its models move with it, then reprint the label) or **✕** to delete it (its models stay, with no location).
+3. Under **Sheet**, tap the first empty label on a partly used sheet.
+4. The first time, tick **Draw outlines** and print on plain paper. Hold it over a label sheet against a light. If it is off, adjust **Printer alignment**.
+5. Tap **🖨️ Print labels**. In the print window choose US Letter, Scale 100%, and turn off headers and footers.
+
+A box’s identity is its location name, so a renamed box needs a new label.
+
+### Settings
+
+- **Google Drive:** sign in, **Sync now**, sign out, and the shared-folder box.
+- **Preferences:** **Currency symbol**, **High-value threshold (each)** for the insurance report, and the pre-order reminder days. These are per device.
+- **Drop-down lists:** one button per list (Manufacturer, Railroad, Era, Vendor, Condition, decoder brand and type, and others). Open one to add or delete values. Changes sync to both devices. Old models that use a deleted value keep it.
+- **Import and export** (next section) and **About**, with the version and **Check for updates**.
+
+## Import, export and backup
+
+All of these are in **Settings ▸ Import and export**.
+
+| Button | What it does |
+| --- | --- |
+| **Import models (CSV)**, **Import pre-orders (CSV)**, **Import wish list (CSV)** | Adds rows from a spreadsheet saved as CSV. Common headings such as Name, Maker, Cat No, Scale, Qty and Price Paid are recognised. Import only adds records and never overwrites existing ones. |
+| **Export models**, **Export pre-orders**, **Export wish list** | Saves that list as a CSV file you can open in Numbers or Excel. |
+| **Full backup (JSON)** | Saves everything in one file. |
+| **Restore backup** | Merges a backup file into the collection. Newer edits win, so it will not wipe recent changes. |
+
+Make a full backup and the CSV exports every month or two, and keep them somewhere other than the Rail Ledger Drive folder.
+
+## Sharing the collection with a second person
+
+First add their Google account under the Google Cloud project’s **Audience ▸ Test users**, then in Google Drive share the **Rail Ledger Collection** folder with them as **Editor**.
+
+On the new person’s device:
+
+1. Open the app and install it (see above).
+2. Go to **Settings ▸ Sign in with Google**, including the **Advanced ▸ Continue** step.
+3. **Before adding anything,** open the shared folder in Google Drive and copy its link. In the app, paste it into **Using a shared collection? Paste the Drive folder link or ID** and tap **Use this folder**. The app says “Folder set. Syncing…” and the shared collection appears.
+
+If they add models before step 3, the app makes them a separate folder of their own, so do step 3 first. After that, you both see the same collection.
+
+## Admin
+
+### Updating the app
+
+The app’s code lives in the GitHub repository [Arctic-Stingray/rail-ledger](https://github.com/Arctic-Stingray/rail-ledger). Your collection data is never stored there.
+
+1. On the Mac, open the [upload page](https://github.com/Arctic-Stingray/rail-ledger/upload/main) for the repository.
+2. Drag in only the changed files, keeping the same names. Files in the `icons` or `lib` folders go in those folders.
+3. Every release must include a new `version.js` with a higher number (for example 3.11 to 3.12). That number drives the update check and the offline cache.
+4. Tap **Commit changes**. GitHub Pages republishes within a few minutes, and its own cache can add up to about 10 more.
+5. Each device shows **Update available. Tap to reload** within a minute of seeing the new version. On iPad, if it does not, close and reopen the app twice.
+
+### Google sign-in setup
+
+The app never uses a client secret, so never put one in `config.js`; it only needs the Client ID. The authorized origin is `https://arctic-stingray.github.io`, and test users are managed under **Audience ▸ Test users** in the Google Cloud project.
