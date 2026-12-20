@@ -52,12 +52,12 @@ Open the app, go to **Settings ▸ Sign in with Google**, and approve access. It
 1. Whoever creates the collection first signs in, then shares the **Rail Ledger Collection** folder in Google Drive with the others as **Editor**.
 2. Everyone else must be listed as a **Test user** (step 1.3), then signs in. The app finds the shared folder by name. If they signed in before the folder was shared, paste the folder link under **Settings ▸ Using a shared collection**.
 
-Records merge per item, and the most recent edit wins. If two people edit the **same** model at about the same time, one edit is lost. Different models never conflict. Deleted items stay as hidden markers for 90 days so deletions reach every device.
+Records merge per item, and the most recent edit wins. If two people edit the **same** model before their devices sync, the app shows an **Edited on two devices** warning with what differs, and you can switch to the other version with one tap. Different models never conflict. Deleted items stay as hidden markers for 90 days so deletions reach every device.
 
 ## Notes and limits
 
 - The app asks for full Google Drive access (`drive` scope). It is needed to open a folder someone else shared with you. The app only touches its own folder.
-- Syncing runs after edits (about 3 seconds later), when you reopen the app, and when you tap **Sync**. Google's sign-in token lasts about an hour, after which the status bar shows "Tap Sync". That is a browser rule for sign-in popups.
+- Syncing runs after edits (about 3 seconds later), when you reopen the app, and when you tap **Sync**. Google's sign-in token lasts about an hour and is kept on the device, so reopening the app within that hour syncs straight away. After it runs out, your next tap anywhere in the app renews it: Google's popup flashes open and closes by itself. Browsers only allow that popup after a tap, so a fully hands-free refresh is not possible without a server. If the popup is blocked or closed, the status bar says "Tap Sync".
 - Value fields (price, current value, replacement value) are **per unit**. Reports multiply by quantity.
 - Photos are resized to 1600 px JPEGs (a few hundred KB each) so Drive and the iPad stay fast.
 - Not included yet: AI identification from a photo, a built-in product database, QR/NFC storage labels, and a Chrome extension for saving wish-list items from shops.

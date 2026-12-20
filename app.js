@@ -4,7 +4,7 @@
   const C = window.Core;
   const CFG = window.RL_CONFIG || {};
   const SCOPE = 'https://www.googleapis.com/auth/drive';
-  const LS_DATA = 'rl.data', LS_SET = 'rl.settings';
+  const LS_DATA = 'rl.data', LS_SET = 'rl.settings', LS_TOKEN = 'rl.token', LS_BASE = 'rl.syncbase', LS_CONFLICTS = 'rl.conflicts';
   const TYPE_ICON = { 'Locomotive': '🚂', 'Passenger car': '🚃', 'Freight car': '🚋', 'Multiple unit': '🚆', 'Caboose / Brake van': '🚞', 'Accessory': '🔩', 'Building': '🏠', 'Track / Turnout': '🛤️', 'Controller / DCC': '🎛️', 'Decoder': '💾', 'Other': '🧩' };
   const SCALES = ['Z', 'N', 'TT', 'HO', 'OO', 'S', 'O', 'G', 'Other'];
 
@@ -15,7 +15,8 @@
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
   let data = normalizeData(loadJSON(LS_DATA, C.emptyData()));
-  let settings = Object.assign({ currency: '$', highValue: 200, folderId: '', signedIn: false, lastSync: 0 }, loadJSON(LS_SET, {}));
+  let settings = Object.assign({ currency: '$', highValue: 200, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
+  let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' } };
 
   function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
@@ -106,6 +107,10 @@
   const drive = {
     token: null, exp: 0, client: null, pending: null,
     hasToken() { return !!this.token && Date.now() < this.exp - 30000; },
+    // Keep the (one-hour) access token across app restarts so reopening the app does not need a new sign-in.
+    restore() { const t = loadJSON(LS_TOKEN, null); if (t && t.t && t.exp > Date.now() + 60000) { this.token = t.t; this.exp = t.exp; } },
+    setToken(t, exp) { this.token = t; this.exp = exp; try { if (t) localStorage.setItem(LS_TOKEN, JSON.stringify({ t, exp })); else localStorage.removeItem(LS_TOKEN); } catch (e) { /* ignore */ } },
+    clearToken() { this.setToken(null, 0); },
     initClient() {
       if (this.client) return true;
       if (!CFG.googleClientId || !window.google || !google.accounts || !google.accounts.oauth2) return false;
@@ -114,25 +119,28 @@
         callback: r => {
           const p = this.pending; this.pending = null; if (!p) return;
           if (r.error) return p.rej(new Error(r.error_description || r.error));
-          this.token = r.access_token; this.exp = Date.now() + (r.expires_in || 3600) * 1000; p.res(this.token);
+          this.setToken(r.access_token, Date.now() + (r.expires_in || 3600) * 1000); p.res(this.token);
         },
         error_callback: e => { const p = this.pending; this.pending = null; if (p) p.rej(new Error(e && e.type ? e.type : 'sign-in failed')); }
       });
       return true;
     },
-    // Must be called synchronously from a click handler when interactive=true (popup blockers).
-    request(interactive) {
-      return new Promise((res, rej) => {
-        if (!CFG.googleClientId) return rej(new Error('Google Client ID is not set yet. See README step 1.'));
-        if (!this.initClient()) return rej(new Error('Google sign-in is not available (offline?).'));
-        this.pending = { res, rej };
-        this.client.requestAccessToken({ prompt: interactive ? '' : 'none' });
-      });
+    // Google's token popup must be opened from a tap (browsers block it otherwise), so only call this inside a click handler.
+    // prompt '' + login_hint: if you have already approved the app, the popup closes by itself with no extra clicks.
+    request() {
+      if (this.pending) return this.pending.promise;
+      let res, rej; const promise = new Promise((a, b) => { res = a; rej = b; });
+      if (!CFG.googleClientId) { rej(new Error('Google Client ID is not set yet. See README step 1.')); return promise; }
+      if (!this.initClient()) { rej(new Error('Google sign-in is not available (offline?).')); return promise; }
+      this.pending = { res, rej, promise };
+      const opts = { prompt: '' }; if (settings.email) opts.login_hint = settings.email;
+      try { this.client.requestAccessToken(opts); } catch (e) { this.pending = null; rej(e); }
+      return promise;
     },
     async api(url, opts) {
       if (!this.hasToken()) throw new Error('Sign in to Google to sync.');
       const r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, (opts && opts.headers) || {}, { Authorization: 'Bearer ' + this.token }) }));
-      if (r.status === 401) { this.token = null; throw new Error('Google session expired. Tap Sync to sign in again.'); }
+      if (r.status === 401) { this.clearToken(); throw new Error('Google session expired. Tap Sync to sign in again.'); }
       if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('Google Drive error ' + r.status + (t ? ': ' + t.slice(0, 140) : '')); }
       return r;
     },
@@ -189,7 +197,7 @@
   }
   function scheduleSync() {
     dirty = true;
-    if (!drive.hasToken()) { if (!syncing) setStatus('err', settings.signedIn ? 'Not synced: tap Sync' : 'Saved on this device only'); return; }
+    if (!drive.hasToken()) { if (!syncing) setStatus(drive.pending ? 'busy' : 'err', drive.pending ? 'Reconnecting to Google…' : settings.signedIn ? 'Not synced: tap Sync' : 'Saved on this device only'); return; }
     clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 2500);
   }
   function validRemote(r) { return !!r && typeof r === 'object' && !Array.isArray(r) && C.TABLES.some(t => Array.isArray(r[t])) && C.TABLES.every(t => r[t] === undefined || Array.isArray(r[t])); }
@@ -198,12 +206,20 @@
     if (syncing) return;
     syncing = true; setStatus('busy', 'Syncing…');
     try {
-      if (!drive.hasToken()) { await drive.request(interactive); settings.signedIn = true; saveSettings(); }
+      if (!drive.hasToken()) {
+        if (!interactive) throw new Error('needs-tap');
+        await drive.request(); settings.signedIn = true; saveSettings(); autoRenew = true;
+      }
+      if (!settings.email) {
+        try { const a = await (await drive.api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).json(); settings.email = (a.user && a.user.emailAddress) || ''; saveSettings(); } catch (e) { /* optional */ }
+      }
       const folderId = await drive.ensureFolder();
       const file = await drive.findData(folderId);
       let remote = null;
       if (file) { remote = await drive.readJSON(file.id); if (!validRemote(remote)) throw new Error('collection.json in Drive is not a Rail Ledger file. Not overwriting it.'); remote = normalizeData(remote); }
+      const found = remote ? C.findConflicts(data, remote, loadJSON(LS_BASE, null)) : [];
       data = C.purgeTombstones(C.mergeData(data, remote), 90 * 86400000);
+      if (found.length) addConflicts(found);
       // upload photos that only exist on this device
       for (const it of C.live(data.items)) {
         let changed = false;
@@ -218,17 +234,64 @@
       persistLocal();
       if (!remote || C.stableStringify(remote) !== C.stableStringify(data)) await drive.writeJSON(folderId, file && file.id, JSON.parse(C.stableStringify(data)));
       settings.lastSync = Date.now(); saveSettings(); dirty = false;
+      try { localStorage.setItem(LS_BASE, JSON.stringify(C.syncBase(data))); } catch (e) { /* ignore */ }
       setStatus('ok', 'Synced ' + new Date(settings.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
       render();
     } catch (e) {
       persistLocal();
       let msg = e && e.message ? e.message : 'Sync failed';
-      if (!interactive && /popup|interaction|consent|login|access_denied|immediate|failed to open/i.test(msg)) msg = 'Not connected to Google. Tap Sync to sign in';
+      if (msg === 'needs-tap') msg = autoRenew ? 'Reconnects to Google on your next tap' : 'Not connected to Google. Tap Sync';
+      else if (/popup_failed_to_open|failed to open/i.test(msg)) msg = 'Sign-in popup was blocked. Tap Sync';
       else if (/popup_closed|access_denied/i.test(msg)) msg = 'Sign-in was cancelled';
       else if (/Failed to fetch|NetworkError/i.test(msg)) msg = 'Offline. Changes are saved on this device';
       setStatus('err', msg.slice(0, 110));
     } finally { syncing = false; }
   }
+
+  /* ---------------- sync conflicts ---------------- */
+  const TABLE_NOUN = { items: 'Model', preorders: 'Pre-order', wishlist: 'Wish list item' };
+  const SKIP_DIFF = { id: 1, updatedAt: 1, createdAt: 1, photos: 1, maintenance: 1, cvs: 1, itemId: 1 };
+  function humanKey(k) { return k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()); }
+  function saveConflicts() { try { localStorage.setItem(LS_CONFLICTS, JSON.stringify(conflicts.slice(-20))); } catch (e) { /* ignore */ } }
+  function addConflicts(list) {
+    conflicts = conflicts.filter(c => !list.some(n => n.table === c.table && n.id === c.id)).concat(list.map(c => Object.assign({ at: Date.now() }, c)));
+    saveConflicts();
+    if (!dlg.open) showConflicts(); else toast('⚠️ Edited on two devices at once. See Settings.');
+  }
+  function conflictDiff(kept, lost) {
+    if (kept.deleted || lost.deleted) return kept.deleted ? 'It was deleted on one device and edited on the other. The delete was kept.' : 'It was deleted on one device and edited on the other. The edit was kept.';
+    const keys = [...new Set(Object.keys(kept).concat(Object.keys(lost)))].filter(k => !SKIP_DIFF[k] && typeof (kept[k] ?? lost[k]) !== 'object' && String(kept[k] ?? '') !== String(lost[k] ?? ''));
+    if (!keys.length) return 'Photos, service history or CV settings differ.';
+    return keys.slice(0, 5).map(k => esc(humanKey(k)) + ': kept <b>' + (esc(kept[k]) || '<i>blank</i>') + '</b>, other was <b>' + (esc(lost[k]) || '<i>blank</i>') + '</b>').join('<br>') + (keys.length > 5 ? '<br>…and ' + (keys.length - 5) + ' more' : '');
+  }
+  function showConflicts() {
+    if (!conflicts.length) return;
+    const when = t => t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const body = '<div class="dlg-body"><p>These were changed on this device <b>and</b> on another device before they could sync. The newer edit was kept. You can switch to the other version.</p>' +
+      conflicts.map((c, idx) => '<div class="hint" style="margin-top:10px"><b>' + esc(TABLE_NOUN[c.table] || 'Record') + ': ' + esc(c.kept.name || c.lost.name || 'Untitled') + '</b><br>' +
+        '<span class="muted">Kept the version from ' + (c.keptFrom === 'this' ? 'this device' : 'another device') + ' (' + when(c.kept.updatedAt) + '). Other version: ' + when(c.lost.updatedAt) + '.</span><br>' +
+        conflictDiff(c.kept, c.lost) + '<div class="row" style="margin-top:6px"><button class="btn small" data-action="conflict-restore" data-idx="' + idx + '">Use the other version</button></div></div>').join('') + '</div>';
+    openDialog('Edited on two devices', body, '<span class="spacer"></span><button class="btn primary" data-action="conflict-dismiss">OK, keep these</button>');
+  }
+
+  /* ---------------- quiet Google reconnect ---------------- */
+  // Browsers only allow Google's sign-in popup right after a tap. So when the one-hour token has run out (or is about
+  // to), the next tap anywhere in the app renews it. If you approved the app before, the popup closes by itself.
+  let autoRenew = true;
+  function needsRenew() { return settings.signedIn && !!CFG.googleClientId && !drive.pending && !syncing && (!drive.token || Date.now() > drive.exp - 5 * 60000); }
+  document.addEventListener('click', e => {
+    if (!autoRenew || !needsRenew() || !navigator.onLine) return;
+    const el = e.target.closest('button, .btn, [data-action]'); if (!el) return;
+    const a = el.dataset.action; if (a === 'sync-now' || a === 'sign-out') return;
+    if (!drive.initClient()) return;
+    setStatus('busy', 'Reconnecting to Google…');
+    drive.request().then(() => sync(false)).catch(err => {
+      autoRenew = false; // don't keep popping up; the Sync button still works
+      const m = (err && err.message) || '';
+      setStatus('err', /closed|denied/i.test(m) ? 'Not connected to Google. Tap Sync' : /failed|blocked/i.test(m) ? 'Sign-in popup was blocked. Tap Sync' : 'Not connected to Google. Tap Sync');
+    });
+  }, true);
+  setInterval(() => { if (settings.signedIn && !drive.hasToken() && !syncing && !drive.pending && ui.status.cls === 'ok') setStatus('', autoRenew ? 'Reconnects to Google on your next tap' : 'Not connected to Google. Tap Sync'); }, 60000);
 
   /* ---------------- helpers for views ---------------- */
   const today = () => C.todayStr();
@@ -475,7 +538,8 @@
   /* ---------------- settings ---------------- */
   function viewSettings() {
     const configured = !!CFG.googleClientId;
-    return '<h3 class="section">Google Drive</h3><div class="row">' +
+    return (conflicts.length ? '<div class="hint">⚠️ ' + conflicts.length + ' record' + (conflicts.length === 1 ? ' was' : 's were') + ' edited on two devices at once. <button class="btn small" data-action="show-conflicts">Review</button></div>' : '') +
+      '<h3 class="section">Google Drive</h3><div class="row">' +
       (configured ? '<button class="btn primary" data-action="sync-now">' + (settings.signedIn ? 'Sync now' : 'Sign in with Google') + '</button>' + (settings.signedIn ? '<button class="btn" data-action="sign-out">Sign out on this device</button>' : '') : '<div class="hint">Google sync is not set up yet. Add your Client ID to <code>config.js</code> (README, step 1). Everything still works on this device in the meantime.</div>') + '</div>' +
       '<p class="muted">Data is stored as <code>collection.json</code> plus photos in the Drive folder “' + esc(CFG.driveFolderName || 'Rail Ledger Collection') + '”. ' + (settings.folderId ? 'Folder ID: <code>' + esc(settings.folderId) + '</code>' : '') + '</p>' +
       '<form data-form="folder" class="grid"><div class="wide"><label for="folderlink">Using a shared collection? Paste the Drive folder link or ID</label><input id="folderlink" name="folder" placeholder="https://drive.google.com/drive/folders/…" value=""></div><div><button class="btn" type="submit">Use this folder</button></div></form>' +
@@ -543,8 +607,18 @@
     'set-report'(el) { ui.report = el.dataset.report; render(); },
     print() { window.print(); },
     'sync-now'() { sync(true); },
+    'conflict-restore'(el) {
+      const c = conflicts[+el.dataset.idx]; if (!c) return;
+      if (c.lost.deleted) remove(c.table, c.id); else upsert(c.table, Object.assign({}, c.lost));
+      const r = data[c.table].find(x => x.id === c.id); // make sure it beats the kept version even if device clocks differ
+      if (r && r.updatedAt <= (c.kept.updatedAt || 0)) { r.updatedAt = c.kept.updatedAt + 1; persistLocal(); }
+      conflicts.splice(+el.dataset.idx, 1); saveConflicts(); render(); toast('Switched to the other version');
+      if (conflicts.length) showConflicts(); else dlg.close();
+    },
+    'conflict-dismiss'() { conflicts = []; saveConflicts(); dlg.close(); render(); },
+    'show-conflicts'() { showConflicts(); },
     'sign-out'() {
-      const t = drive.token; drive.token = null; settings.signedIn = false; saveSettings();
+      const t = drive.token; drive.clearToken(); settings.signedIn = false; settings.email = ''; saveSettings();
       try { if (t && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t, () => { }); } catch (e) { /* ignore */ }
       setStatus('', 'Signed out on this device'); render();
     },
@@ -632,17 +706,13 @@
 
   /* ---------------- start ---------------- */
   render();
-  setStatus('', settings.signedIn ? 'Not synced yet. Tap Sync' : 'Saved on this device only');
+  drive.restore();
+  setStatus('', !settings.signedIn ? 'Saved on this device only' : drive.hasToken() ? 'Connecting…' : 'Reconnects to Google on your next tap');
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
-  if (settings.signedIn && CFG.googleClientId) {
-    // Try a silent reconnect once Google's library has loaded. If the browser blocks it, the Sync button is one tap away.
-    let tries = 0; const iv = setInterval(() => {
-      tries++;
-      if (window.google && google.accounts && google.accounts.oauth2) { clearInterval(iv); sync(false); }
-      else if (tries > 40) clearInterval(iv);
-    }, 250);
-  }
+  // Reopened within the hour: the saved token still works, so sync straight away with no sign-in.
+  if (settings.signedIn && drive.hasToken()) sync(false);
+  if (conflicts.length) showConflicts();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && drive.hasToken() && Date.now() - settings.lastSync > 60000) sync(false); });
   window.addEventListener('online', () => { if (drive.hasToken() && dirty) sync(false); });
 })();

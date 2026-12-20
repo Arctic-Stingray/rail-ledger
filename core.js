@@ -73,6 +73,39 @@
 
   function live(list) { return (list || []).filter(r => !r.deleted); }
 
+  /* ---------- conflict detection (same record edited on two devices between syncs) ---------- */
+  // base maps "table/id" -> updatedAt of that record as of this device's last successful sync.
+  function syncBase(data) {
+    const base = {};
+    for (const t of TABLES) for (const r of (data && data[t]) || []) base[t + '/' + r.id] = r.updatedAt || 0;
+    return base;
+  }
+  function sameContent(a, b) {
+    const strip = r => { const o = Object.assign({}, r); delete o.updatedAt; return JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])); };
+    return strip(a) === strip(b);
+  }
+  // Returns [{ table, id, kept, lost, keptFrom: 'this'|'other' }] for records changed on both sides since base.
+  function findConflicts(local, remote, base) {
+    const out = [];
+    if (!base || !remote) return out;
+    for (const t of TABLES) {
+      const rmap = new Map(((remote && remote[t]) || []).map(r => [r.id, r]));
+      for (const l of (local && local[t]) || []) {
+        const r = rmap.get(l.id), b = base[t + '/' + l.id];
+        if (!r || b === undefined) continue;
+        const lu = l.updatedAt || 0, ru = r.updatedAt || 0;
+        if (lu <= b || ru <= b) continue;      // only one side changed
+        if (l.deleted && r.deleted) continue;
+        if (sameContent(l, r)) continue;       // both made the same change
+        const winner = mergeTable([l], [r])[0];
+        const keptLocal = winner === l;
+        out.push({ table: t, id: l.id, kept: winner, lost: keptLocal ? r : l, keptFrom: keptLocal ? 'this' : 'other' });
+      }
+    }
+    return out;
+  }
+
+
   /* ---------- numbers & dates ---------- */
   function num(v) {
     if (v === null || v === undefined || v === '') return 0;
@@ -287,7 +320,7 @@
 
   return {
     TABLES, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
-    uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live,
+    uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
     insuranceReport, summaryBy, preorderSummary, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,

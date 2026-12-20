@@ -140,3 +140,38 @@ test('itemFromPreorder carries cost and quantity', () => {
   assert.equal(it.quantity, 2);
   assert.equal(it.purchaseDate, '2026-12-20');
 });
+
+test('conflicts: flagged only when both devices changed a record since last sync', () => {
+  const base = C.syncBase({ items: [{ id: 'a', updatedAt: 10 }, { id: 'b', updatedAt: 10 }, { id: 'c', updatedAt: 10 }, { id: 'd', updatedAt: 10 }] });
+  const local = { items: [
+    { id: 'a', name: 'Mine', updatedAt: 20 },            // both edited -> conflict
+    { id: 'b', name: 'Mine', updatedAt: 20 },            // only local edited
+    { id: 'c', name: 'Same', updatedAt: 10 },            // only remote edited
+    { id: 'd', name: 'Same', updatedAt: 15 },            // both made identical edit
+    { id: 'e', name: 'New', updatedAt: 30 }              // never synced
+  ] };
+  const remote = { items: [
+    { id: 'a', name: 'Theirs', updatedAt: 25 },
+    { id: 'b', name: 'Old', updatedAt: 10 },
+    { id: 'c', name: 'Theirs', updatedAt: 18 },
+    { id: 'd', name: 'Same', updatedAt: 16 }
+  ] };
+  const c = C.findConflicts(local, remote, base);
+  assert.equal(c.length, 1);
+  assert.equal(c[0].id, 'a');
+  assert.equal(c[0].keptFrom, 'other');
+  assert.equal(c[0].kept.name, 'Theirs');
+  assert.equal(c[0].lost.name, 'Mine');
+});
+
+test('conflicts: edit vs delete is reported; no base means no conflicts', () => {
+  const base = { 'items/x': 5 };
+  const local = { items: [{ id: 'x', name: 'Edited', updatedAt: 9 }] };
+  const remote = { items: [{ id: 'x', deleted: true, updatedAt: 7 }] };
+  const c = C.findConflicts(local, remote, base);
+  assert.equal(c.length, 1);
+  assert.equal(c[0].keptFrom, 'this');
+  assert.ok(c[0].lost.deleted);
+  assert.equal(C.findConflicts(local, remote, null).length, 0);
+  assert.equal(C.findConflicts(local, null, base).length, 0);
+});

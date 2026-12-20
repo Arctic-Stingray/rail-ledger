@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever app files change.
-const VERSION = 'rail-ledger-v2';
+const VERSION = 'rail-ledger-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'core.js', 'app.js', 'config.js', 'manifest.webmanifest', 'favicon.ico', 'icons/favicon-32.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/logo-96.png'];
 
 self.addEventListener('install', e => {
