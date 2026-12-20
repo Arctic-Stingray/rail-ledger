@@ -1,0 +1,648 @@
+/* Rail Ledger: UI, local storage, Google Drive sync. Depends on core.js (window.Core). */
+(function () {
+  'use strict';
+  const C = window.Core;
+  const CFG = window.RL_CONFIG || {};
+  const SCOPE = 'https://www.googleapis.com/auth/drive';
+  const LS_DATA = 'rl.data', LS_SET = 'rl.settings';
+  const TYPE_ICON = { 'Locomotive': '🚂', 'Passenger car': '🚃', 'Freight car': '🚋', 'Multiple unit': '🚆', 'Caboose / Brake van': '🚞', 'Accessory': '🔩', 'Building': '🏠', 'Track / Turnout': '🛤️', 'Controller / DCC': '🎛️', 'Decoder': '💾', 'Other': '🧩' };
+  const SCALES = ['Z', 'N', 'TT', 'HO', 'OO', 'S', 'O', 'G', 'Other'];
+
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------------- state ---------------- */
+  function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
+  let data = normalizeData(loadJSON(LS_DATA, C.emptyData()));
+  let settings = Object.assign({ currency: '$', highValue: 200, folderId: '', signedIn: false, lastSync: 0 }, loadJSON(LS_SET, {}));
+  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' } };
+
+  function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
+  function persistLocal() { try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
+  function saveSettings() { try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+  function money(n) { return settings.currency + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
+  const find = (table, id) => data[table].find(r => r.id === id && !r.deleted);
+
+  function upsert(table, rec) {
+    rec.updatedAt = Date.now();
+    const i = data[table].findIndex(r => r.id === rec.id);
+    if (i >= 0) data[table][i] = rec; else data[table].push(rec);
+    persistLocal(); scheduleSync();
+  }
+  function remove(table, id) {
+    const i = data[table].findIndex(r => r.id === id); if (i < 0) return;
+    const old = data[table][i];
+    data[table][i] = { id, deleted: true, updatedAt: Date.now() };
+    persistLocal(); scheduleSync();
+    if (table === 'items') cleanupPhotos(old.photos || []);
+  }
+
+  /* ---------------- photos (IndexedDB + Drive) ---------------- */
+  const idb = {
+    db: null,
+    open() {
+      if (this.db) return Promise.resolve(this.db);
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('rail-ledger', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('photos');
+        r.onsuccess = () => { this.db = r.result; res(this.db); };
+        r.onerror = () => rej(r.error);
+      });
+    },
+    async tx(mode, fn) {
+      const db = await this.open();
+      return new Promise((res, rej) => {
+        const t = db.transaction('photos', mode); const req = fn(t.objectStore('photos'));
+        t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      });
+    },
+    get(id) { return this.tx('readonly', s => s.get(id)); },
+    put(id, blob) { return this.tx('readwrite', s => s.put(blob, id)); },
+    del(id) { return this.tx('readwrite', s => s.delete(id)); }
+  };
+  const urlCache = new Map();
+
+  async function resizeImage(file, max, quality) {
+    let src, w, h;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); w = src.width; h = src.height; }
+    catch (e) {
+      src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
+      w = src.naturalWidth; h = src.naturalHeight;
+    }
+    const k = Math.min(1, max / Math.max(w, h));
+    const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+    return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality));
+  }
+
+  async function photoURL(p) {
+    if (urlCache.has(p.id)) return urlCache.get(p.id);
+    let blob = null;
+    try { blob = await idb.get(p.id); } catch (e) { /* ignore */ }
+    if (!blob && p.driveId && drive.hasToken()) {
+      try { blob = await drive.downloadBlob(p.driveId); try { await idb.put(p.id, blob); } catch (e) { /* ignore */ } } catch (e) { /* ignore */ }
+    }
+    if (!blob) return null;
+    const u = URL.createObjectURL(blob); urlCache.set(p.id, u); return u;
+  }
+  function hydratePhotos(root) {
+    $$('img[data-photo]', root).forEach(async img => {
+      const u = await photoURL({ id: img.dataset.photo, driveId: img.dataset.drive || '' });
+      if (u) { img.src = u; img.hidden = false; const fb = img.parentElement.querySelector('.fb'); if (fb) fb.hidden = true; }
+    });
+  }
+  function cleanupPhotos(photos) {
+    for (const p of photos) {
+      idb.del(p.id).catch(() => { });
+      urlCache.delete(p.id);
+      if (p.driveId && drive.hasToken()) drive.trash(p.driveId).catch(() => { });
+    }
+  }
+  const photoImg = p => `<img data-photo="${esc(p.id)}" data-drive="${esc(p.driveId || '')}" alt="Photo" hidden>`;
+
+  /* ---------------- Google Drive ---------------- */
+  const drive = {
+    token: null, exp: 0, client: null, pending: null,
+    hasToken() { return !!this.token && Date.now() < this.exp - 30000; },
+    initClient() {
+      if (this.client) return true;
+      if (!CFG.googleClientId || !window.google || !google.accounts || !google.accounts.oauth2) return false;
+      this.client = google.accounts.oauth2.initTokenClient({
+        client_id: CFG.googleClientId, scope: SCOPE,
+        callback: r => {
+          const p = this.pending; this.pending = null; if (!p) return;
+          if (r.error) return p.rej(new Error(r.error_description || r.error));
+          this.token = r.access_token; this.exp = Date.now() + (r.expires_in || 3600) * 1000; p.res(this.token);
+        },
+        error_callback: e => { const p = this.pending; this.pending = null; if (p) p.rej(new Error(e && e.type ? e.type : 'sign-in failed')); }
+      });
+      return true;
+    },
+    // Must be called synchronously from a click handler when interactive=true (popup blockers).
+    request(interactive) {
+      return new Promise((res, rej) => {
+        if (!CFG.googleClientId) return rej(new Error('Google Client ID is not set yet. See README step 1.'));
+        if (!this.initClient()) return rej(new Error('Google sign-in is not available (offline?).'));
+        this.pending = { res, rej };
+        this.client.requestAccessToken({ prompt: interactive ? '' : 'none' });
+      });
+    },
+    async api(url, opts) {
+      if (!this.hasToken()) throw new Error('Sign in to Google to sync.');
+      const r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, (opts && opts.headers) || {}, { Authorization: 'Bearer ' + this.token }) }));
+      if (r.status === 401) { this.token = null; throw new Error('Google session expired. Tap Sync to sign in again.'); }
+      if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('Google Drive error ' + r.status + (t ? ': ' + t.slice(0, 140) : '')); }
+      return r;
+    },
+    async list(q, fields) {
+      const u = 'https://www.googleapis.com/drive/v3/files?pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true&q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(' + fields + ')');
+      return (await (await this.api(u)).json()).files || [];
+    },
+    async ensureFolder() {
+      if (settings.folderId) {
+        try { const r = await this.api('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(settings.folderId) + '?supportsAllDrives=true&fields=id,trashed'); const f = await r.json(); if (!f.trashed) return settings.folderId; } catch (e) { if (!/404/.test(e.message)) throw e; }
+        settings.folderId = '';
+      }
+      const name = (CFG.driveFolderName || 'Rail Ledger Collection').replace(/'/g, "\\'");
+      const found = await this.list("mimeType='application/vnd.google-apps.folder' and trashed=false and name='" + name + "'", 'id,name,ownedByMe');
+      let id;
+      if (found.length) id = (found.find(f => f.ownedByMe) || found[0]).id;
+      else {
+        const r = await this.api('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: CFG.driveFolderName || 'Rail Ledger Collection', mimeType: 'application/vnd.google-apps.folder' }) });
+        id = (await r.json()).id;
+      }
+      settings.folderId = id; saveSettings(); return id;
+    },
+    async findData(folderId) {
+      const files = await this.list("'" + folderId + "' in parents and trashed=false and name='collection.json'", 'id,name,modifiedTime');
+      return files[0] || null;
+    },
+    async readJSON(id) { return (await this.api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media&supportsAllDrives=true')).json(); },
+    async writeJSON(folderId, fileId, obj) {
+      const body = JSON.stringify(obj);
+      if (fileId) return this.api('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media&supportsAllDrives=true', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      const mp = multipart({ name: 'collection.json', parents: [folderId], mimeType: 'application/json' }, new Blob([body]), 'application/json');
+      return this.api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id', { method: 'POST', headers: { 'Content-Type': mp.type }, body: mp.body });
+    },
+    async uploadPhoto(folderId, name, blob) {
+      const mp = multipart({ name, parents: [folderId], mimeType: 'image/jpeg' }, blob, 'image/jpeg');
+      const r = await this.api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id', { method: 'POST', headers: { 'Content-Type': mp.type }, body: mp.body });
+      return (await r.json()).id;
+    },
+    async downloadBlob(id) { return (await this.api('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media&supportsAllDrives=true')).blob(); },
+    async trash(id) { return this.api('https://www.googleapis.com/drive/v3/files/' + id + '?supportsAllDrives=true', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
+  };
+  function multipart(meta, blob, mime) {
+    const b = 'rl' + Math.random().toString(36).slice(2) + Date.now();
+    const pre = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: ' + mime + '\r\n\r\n';
+    return { body: new Blob([pre, blob, '\r\n--' + b + '--']), type: 'multipart/related; boundary=' + b };
+  }
+
+  /* ---------------- sync ---------------- */
+  let syncing = false, syncTimer = null, dirty = false;
+  function setStatus(cls, text) { ui.status = { cls, text }; renderChip(); }
+  function renderChip() {
+    const s = ui.status;
+    $('#syncchip').innerHTML = '<span class="dot ' + esc(s.cls) + '"></span><span>' + esc(s.text) + '</span><button class="btn small" data-action="sync-now">Sync</button>';
+  }
+  function scheduleSync() {
+    dirty = true;
+    if (!drive.hasToken()) { if (!syncing) setStatus('err', settings.signedIn ? 'Not synced: tap Sync' : 'Saved on this device only'); return; }
+    clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 2500);
+  }
+  function validRemote(r) { return !!r && typeof r === 'object' && !Array.isArray(r) && C.TABLES.some(t => Array.isArray(r[t])) && C.TABLES.every(t => r[t] === undefined || Array.isArray(r[t])); }
+
+  async function sync(interactive) {
+    if (syncing) return;
+    syncing = true; setStatus('busy', 'Syncing…');
+    try {
+      if (!drive.hasToken()) { await drive.request(interactive); settings.signedIn = true; saveSettings(); }
+      const folderId = await drive.ensureFolder();
+      const file = await drive.findData(folderId);
+      let remote = null;
+      if (file) { remote = await drive.readJSON(file.id); if (!validRemote(remote)) throw new Error('collection.json in Drive is not a Rail Ledger file. Not overwriting it.'); remote = normalizeData(remote); }
+      data = C.purgeTombstones(C.mergeData(data, remote), 90 * 86400000);
+      // upload photos that only exist on this device
+      for (const it of C.live(data.items)) {
+        let changed = false;
+        for (const p of (it.photos || [])) {
+          if (p.driveId) continue;
+          let blob = null; try { blob = await idb.get(p.id); } catch (e) { /* ignore */ }
+          if (!blob) continue;
+          p.driveId = await drive.uploadPhoto(folderId, p.id + '.jpg', blob); changed = true;
+        }
+        if (changed) it.updatedAt = Date.now();
+      }
+      persistLocal();
+      if (!remote || C.stableStringify(remote) !== C.stableStringify(data)) await drive.writeJSON(folderId, file && file.id, JSON.parse(C.stableStringify(data)));
+      settings.lastSync = Date.now(); saveSettings(); dirty = false;
+      setStatus('ok', 'Synced ' + new Date(settings.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      render();
+    } catch (e) {
+      persistLocal();
+      let msg = e && e.message ? e.message : 'Sync failed';
+      if (!interactive && /popup|interaction|consent|login|access_denied|immediate|failed to open/i.test(msg)) msg = 'Not connected to Google. Tap Sync to sign in';
+      else if (/popup_closed|access_denied/i.test(msg)) msg = 'Sign-in was cancelled';
+      else if (/Failed to fetch|NetworkError/i.test(msg)) msg = 'Offline. Changes are saved on this device';
+      setStatus('err', msg.slice(0, 110));
+    } finally { syncing = false; }
+  }
+
+  /* ---------------- helpers for views ---------------- */
+  const today = () => C.todayStr();
+  const iconFor = t => TYPE_ICON[t] || '🧩';
+  function uniq(list) { return [...new Set(list.map(s => (s || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+  function datalist(id, vals) { return '<datalist id="' + id + '">' + vals.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>'; }
+  function allVendors() { return uniq([].concat(...C.TABLES.map(t => C.live(data[t]).map(r => r.vendor)))); }
+  function fld(name, label, value, opts) {
+    opts = opts || {};
+    const id = 'f_' + name, cls = opts.wide ? ' class="wide"' : '', v = value == null ? '' : value;
+    let input;
+    if (opts.options) {
+      const list = opts.options.slice(); if (v && !list.includes(v)) list.push(v);
+      input = '<select id="' + id + '" name="' + name + '">' + (opts.blank === false ? '' : '<option value=""></option>') + list.map(o => '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
+    } else if (opts.textarea) {
+      input = '<textarea id="' + id + '" name="' + name + '" rows="' + (opts.rows || 3) + '" placeholder="' + esc(opts.placeholder || '') + '">' + esc(v) + '</textarea>';
+    } else {
+      input = '<input id="' + id + '" name="' + name + '" type="' + (opts.type || 'text') + '" value="' + esc(v) + '"' + (opts.step ? ' step="' + opts.step + '"' : '') + (opts.min != null ? ' min="' + opts.min + '"' : '') + (opts.list ? ' list="' + opts.list + '"' : '') + (opts.required ? ' required' : '') + (opts.inputmode ? ' inputmode="' + opts.inputmode + '"' : '') + ' autocomplete="off">';
+    }
+    return '<div' + cls + '><label for="' + id + '">' + esc(label) + '</label>' + input + '</div>';
+  }
+  function formValues(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = typeof v === 'string' ? v : ''; }); return o; }
+  const numOrBlank = v => (v === '' || v == null ? '' : C.num(v));
+  function kv(label, value) { return value === '' || value == null ? '' : '<dt>' + esc(label) + '</dt><dd>' + value + '</dd>'; }
+  function linkTag(url, text) { const u = C.safeUrl(url); return u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(text || u) + '</a>' : ''; }
+
+  /* ---------------- dialog ---------------- */
+  const dlg = $('#dlg');
+  function openDialog(title, body, foot) {
+    dlg.innerHTML = '<div class="dlg-head"><h2>' + esc(title) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' + body + (foot ? '<div class="dlg-foot">' + foot + '</div>' : '');
+    if (!dlg.open) dlg.showModal();
+    hydratePhotos(dlg);
+  }
+  function formDialog(title, kind, id, bodyHtml, extraAttrs) {
+    // The form wraps body + footer so the Save button submits it.
+    dlg.innerHTML = '<form data-form="' + kind + '" data-id="' + esc(id || '') + '" ' + (extraAttrs || '') + '>' +
+      '<div class="dlg-head"><h2>' + esc(title) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' +
+      '<div class="dlg-body">' + bodyHtml + '</div>' +
+      '<div class="dlg-foot"><button type="button" class="btn" data-action="close-dlg">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>';
+    if (!dlg.open) dlg.showModal();
+    hydratePhotos(dlg);
+  }
+  dlg.addEventListener('close', () => { if (ui.draft && ui.draft.cancel) ui.draft.cancel(); ui.draft = null; });
+
+  /* ---------------- item views ---------------- */
+  function itemServiceTag(i) {
+    const d = C.serviceDue(i, today()); if (!d) return '';
+    if (d.neverServiced && !d.due) return '<span class="tag warn">Set a start date for service</span>';
+    if (d.overdue) return '<span class="tag bad">Service overdue</span>';
+    if (d.daysUntil <= 30) return '<span class="tag warn">Service in ' + d.daysUntil + 'd</span>';
+    return '';
+  }
+  function filteredItems() {
+    const q = ui.q.trim().toLowerCase();
+    const list = C.live(data.items).filter(i => (!ui.type || i.type === ui.type) && (!ui.scale || i.scale === ui.scale) &&
+      (!q || [i.name, i.manufacturer, i.productCode, i.railroad, i.livery, i.location, i.notes, i.era, i.dccAddress, i.vendor].join(' ').toLowerCase().includes(q)));
+    const by = {
+      name: (a, b) => (a.name || '').localeCompare(b.name || ''),
+      recent: (a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0),
+      value: (a, b) => (C.num(b.currentValue) || C.num(b.purchasePrice)) - (C.num(a.currentValue) || C.num(a.purchasePrice)),
+      location: (a, b) => (a.location || '~').localeCompare(b.location || '~') || (a.name || '').localeCompare(b.name || '')
+    };
+    return list.sort(by[ui.sort] || by.name);
+  }
+  function viewCollection() {
+    const all = C.live(data.items);
+    const scales = uniq(all.map(i => i.scale)), types = uniq(all.map(i => i.type));
+    const rep = C.insuranceReport(data.items, settings.highValue);
+    return '<div class="stats"><div class="stat"><b>' + rep.records + '</b><span>Records</span></div><div class="stat"><b>' + rep.units + '</b><span>Total units</span></div><div class="stat"><b>' + money(rep.value) + '</b><span>Estimated value</span></div></div>' +
+      '<div class="toolbar"><input type="search" placeholder="Search name, maker, code, location…" value="' + esc(ui.q) + '" data-filter="q" aria-label="Search">' +
+      '<select data-filter="type" aria-label="Type"><option value="">All types</option>' + types.map(t => '<option' + (t === ui.type ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
+      '<select data-filter="scale" aria-label="Scale"><option value="">All scales</option>' + scales.map(t => '<option' + (t === ui.scale ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
+      '<select data-filter="sort" aria-label="Sort"><option value="name"' + (ui.sort === 'name' ? ' selected' : '') + '>Sort: name</option><option value="recent"' + (ui.sort === 'recent' ? ' selected' : '') + '>Sort: newest</option><option value="value"' + (ui.sort === 'value' ? ' selected' : '') + '>Sort: value</option><option value="location"' + (ui.sort === 'location' ? ' selected' : '') + '>Sort: location</option></select>' +
+      '<span class="spacer"></span><button class="btn primary" data-action="add-item">＋ Add model</button></div><div id="results"></div>';
+  }
+  function renderResults() {
+    const box = $('#results'); if (!box) return;
+    const list = filteredItems();
+    if (!C.live(data.items).length) { box.innerHTML = '<div class="empty"><p><b>Your collection is empty.</b></p><p>Add a model, or import a spreadsheet from Settings.</p><button class="btn primary" data-action="add-item">＋ Add your first model</button></div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="empty">No models match your search.</div>'; return; }
+    box.innerHTML = '<div class="cards">' + list.map(i => {
+      const ph = (i.photos || [])[0], q = C.qty(i);
+      return '<div class="card" tabindex="0" role="button" data-action="open-item" data-id="' + esc(i.id) + '"><div class="thumb"><span class="fb">' + iconFor(i.type) + '</span>' + (ph ? photoImg(ph) : '') + '</div><div class="body"><div class="t">' + esc(i.name) + (q > 1 ? ' <span class="muted">×' + q + '</span>' : '') + '</div><div class="s">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div>' +
+        (i.scale ? '<span class="tag">' + esc(i.scale) + '</span>' : '') + (i.location ? '<span class="tag">📍 ' + esc(i.location) + '</span>' : '') + itemServiceTag(i) + '</div></div>';
+    }).join('') + '</div>';
+    hydratePhotos(box);
+  }
+
+  function showItem(id) {
+    const i = find('items', id); if (!i) return;
+    const q = C.qty(i);
+    const price = [i.purchaseDate, i.purchasePrice !== '' && i.purchasePrice != null ? money(i.purchasePrice) + (q > 1 ? ' each' : '') : '', i.vendor].filter(Boolean).join(' · ');
+    const due = C.serviceDue(i, today());
+    const cvRows = (i.cvs || []).map(c => '<tr><td>CV' + c.cv + '</td><td>' + esc(c.value) + '</td><td class="muted">' + esc(c.note) + '</td></tr>').join('');
+    const maint = (i.maintenance || []).map(m => '<tr><td>' + esc(m.date) + '</td><td>' + esc(m.note) + '</td><td class="num"><button class="btn small danger" data-action="del-service" data-id="' + esc(i.id) + '" data-mid="' + esc(m.id) + '" aria-label="Delete entry">✕</button></td></tr>').join('');
+    const body = '<div class="dlg-body">' +
+      ((i.photos || []).length ? '<div class="photos">' + i.photos.map(p => '<div class="ph" data-action="photo-view" data-pid="' + esc(p.id) + '" data-drive="' + esc(p.driveId || '') + '">' + photoImg(p) + '</div>').join('') + '</div>' : '') +
+      '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product code', esc(i.productCode)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
+      kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
+      ((i.dccAddress || i.decoder || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('Address', esc(i.dccAddress)) + kv('Decoder', esc(i.decoder)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
+      '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
+      (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
+      '<form data-form="service" data-id="' + esc(i.id) + '" class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Add service entry</label><input id="sv_note" name="note" placeholder="Cleaned wheels, oiled gearbox…"></div><div><button class="btn" type="submit">Add entry</button></div></form></div>';
+    dlg.innerHTML = '<div class="dlg-head"><h2>' + esc(i.name) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' + body +
+      '<div class="dlg-foot"><button class="btn danger" data-action="delete-item" data-id="' + esc(i.id) + '">Delete</button><span class="spacer"></span><button class="btn" data-action="clone-item" data-id="' + esc(i.id) + '">Clone</button><button class="btn primary" data-action="edit-item" data-id="' + esc(i.id) + '">Edit</button></div>';
+    if (!dlg.open) dlg.showModal();
+    hydratePhotos(dlg);
+  }
+
+  function itemFormHtml(i) {
+    const v = i || {};
+    const draftPhotos = ui.draft.photos;
+    return datalist('dl_scale', SCALES) + datalist('dl_maker', uniq(C.live(data.items).map(x => x.manufacturer))) + datalist('dl_vendor', allVendors()) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) + datalist('dl_road', uniq(C.live(data.items).map(x => x.railroad))) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer, { list: 'dl_maker' }) + fld('productCode', 'Product code', v.productCode) +
+      fld('railroad', 'Railroad / Railway', v.railroad, { list: 'dl_road' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('era', 'Era', v.era) + fld('livery', 'Livery / paint scheme', v.livery) +
+      fld('condition', 'Condition', v.condition, { options: C.CONDITIONS }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '</div>' +
+      '<div id="duphint"></div>' +
+      '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) +
+      fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
+      '<fieldset><legend>DCC</legend><div class="grid">' + fld('dccAddress', 'Loco address', v.dccAddress) + fld('decoder', 'Decoder', v.decoder) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
+      '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
+      '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
+      '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
+  }
+  function photoThumbs(list) { return list.map((p, idx) => '<div class="ph"><span class="fb"></span>' + photoImg(p) + '<button type="button" class="x" data-action="photo-remove" data-idx="' + idx + '" aria-label="Remove photo">✕</button></div>').join(''); }
+
+  function editItem(id, prefill) {
+    const existing = id ? find('items', id) : null;
+    const src = existing || prefill || {};
+    ui.draft = { photos: (src.photos || []).map(p => Object.assign({}, p)), added: [], saved: false, cancel() { if (!this.saved) this.added.forEach(p => { idb.del(p.id).catch(() => { }); urlCache.delete(p.id); }); } };
+    formDialog(existing ? 'Edit model' : 'Add model', 'item', existing ? existing.id : '', itemFormHtml(src));
+  }
+  function saveItem(form) {
+    const f = formValues(form), id = form.dataset.id, existing = id ? find('items', id) : null;
+    const rec = Object.assign({ id: C.uid(), createdAt: Date.now(), maintenance: [] }, existing || {});
+    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'railroad', 'scale', 'era', 'livery', 'condition', 'purchaseDate', 'vendor', 'location', 'dccAddress', 'decoder', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
+    rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
+    for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths']) rec[k] = numOrBlank(f[k]);
+    rec.cvs = C.parseCVs(f.cvsText);
+    // removed photos: clean up; kept/added photos persist
+    const keep = new Set(ui.draft.photos.map(p => p.id));
+    cleanupPhotos(((existing && existing.photos) || []).filter(p => !keep.has(p.id)));
+    rec.photos = ui.draft.photos; ui.draft.saved = true;
+    upsert('items', rec); dlg.close(); render(); toast('Saved');
+  }
+
+  /* ---------------- pre-orders ---------------- */
+  function viewPreorders() {
+    const all = C.live(data.preorders), td = today(), s = C.preorderSummary(all, td);
+    let list = all.slice();
+    if (ui.poFilter === 'open') list = list.filter(p => C.OUTSTANDING.includes(p.status || 'Ordered'));
+    else if (ui.poFilter === 'done') list = list.filter(p => !C.OUTSTANDING.includes(p.status || 'Ordered'));
+    list.sort((a, b) => (a.expectedDelivery || '9999').localeCompare(b.expectedDelivery || '9999') || (a.name || '').localeCompare(b.name || ''));
+    const rows = list.map(p => {
+      const q = C.qty(p), open = C.OUTSTANDING.includes(p.status || 'Ordered');
+      let eta = esc(p.expectedDelivery || '');
+      if (open && C.isDate(p.expectedDelivery)) { const d = C.daysBetween(td, p.expectedDelivery); eta += d < 0 ? ' <span class="tag bad">' + (-d) + 'd late</span>' : d <= 30 ? ' <span class="tag warn">in ' + d + 'd</span>' : ''; }
+      const own = C.findDuplicates(data.items, p).length ? ' <span class="tag warn" title="You already own this product code">already own</span>' : '';
+      return '<tr><td><b>' + esc(p.name) + '</b>' + own + '<div class="muted">' + esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + (p.url ? '<div>' + linkTag(p.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * q) + (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : '') + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + eta + '</td><td><span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span></td><td><div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div></td></tr>';
+    }).join('');
+    return '<div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders (' + s.units + ' units)</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total on order</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance still to pay</span></div><div class="stat"><b class="' + (s.overdue ? 'bad' : '') + '">' + s.overdue + '</b><span>Past expected date</span></div></div>' +
+      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><span class="spacer"></span><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
+      (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Cost</th><th>Ordered</th><th>Expected</th><th>Status</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">No pre-orders here yet.</div>');
+  }
+  function preorderFormHtml(p) {
+    const v = p || {};
+    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) + datalist('dl_maker', uniq(C.TABLES.flatMap(t => C.live(data[t]).map(r => r.manufacturer)))) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer, { list: 'dl_maker' }) + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
+      '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
+      fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
+      '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
+  }
+  function editPreorder(id, prefill, fromWish) {
+    const p = id ? find('preorders', id) : null;
+    formDialog(p ? 'Edit pre-order' : 'Add pre-order', 'preorder', p ? p.id : '', preorderFormHtml(p || prefill), fromWish ? 'data-from-wish="' + esc(fromWish) + '"' : '');
+  }
+  function savePreorder(form) {
+    const f = formValues(form), id = form.dataset.id, existing = id ? find('preorders', id) : null;
+    const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
+    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
+    rec.url = C.safeUrl(f.url); rec.cost = numOrBlank(f.cost); rec.deposit = numOrBlank(f.deposit); rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
+    if (!rec.status) rec.status = 'Ordered';
+    upsert('preorders', rec);
+    if (form.dataset.fromWish) remove('wishlist', form.dataset.fromWish);
+    dlg.close(); render(); toast('Saved');
+  }
+
+  /* ---------------- wish list ---------------- */
+  function viewWishlist() {
+    const list = C.live(data.wishlist).sort((a, b) => C.PRIORITIES.indexOf(a.priority || 'Medium') - C.PRIORITIES.indexOf(b.priority || 'Medium') || (a.name || '').localeCompare(b.name || ''));
+    const total = list.reduce((s, w) => s + C.num(w.price), 0);
+    const rows = list.map(w => {
+      const own = C.findDuplicates(data.items, w);
+      return '<tr><td><b>' + esc(w.name) + '</b>' + (own.length ? ' <span class="tag bad">you already own this</span>' : '') + '<div class="muted">' + esc([w.manufacturer, w.productCode, w.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(w.type) + '</td><td>' + esc(w.vendor) + (w.url ? '<div>' + linkTag(w.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + (w.price !== '' && w.price != null ? money(w.price) : '') + '</td><td>' + esc(w.priority || 'Medium') + '</td><td><div class="actions"><button class="btn small" data-action="wish-to-preorder" data-id="' + esc(w.id) + '">Pre-order</button><button class="btn small" data-action="edit-wish" data-id="' + esc(w.id) + '">Edit</button><button class="btn small danger" data-action="delete-wish" data-id="' + esc(w.id) + '" aria-label="Delete">✕</button></div></td></tr>';
+    }).join('');
+    return '<div class="toolbar"><span class="muted">' + list.length + ' wanted · ' + money(total) + ' total</span><span class="spacer"></span><button class="btn primary" data-action="add-wish">＋ Add to wish list</button></div>' +
+      (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Price</th><th>Priority</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">Nothing on your wish list yet.</div>');
+  }
+  function editWish(id) {
+    const w = id ? find('wishlist', id) : null, v = w || {};
+    formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer) + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
+  }
+  function saveWish(form) {
+    const f = formValues(form), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
+    const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
+    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
+    rec.url = C.safeUrl(f.url); rec.price = numOrBlank(f.price);
+    upsert('wishlist', rec); dlg.close(); render(); toast('Saved');
+  }
+
+  /* ---------------- service ---------------- */
+  function serviceList() {
+    const td = today();
+    return C.live(data.items).map(i => ({ i, d: C.serviceDue(i, td) })).filter(x => x.d).sort((a, b) => (a.d.due || '0000').localeCompare(b.d.due || '0000'));
+  }
+  function viewService() {
+    const list = serviceList(), noPlan = C.live(data.items).length - list.length;
+    const rows = list.map(({ i, d }) => '<tr><td><a href="#" data-action="open-item" data-id="' + esc(i.id) + '">' + esc(i.name) + '</a><div class="muted">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(i.lastServiced || (d.neverServiced ? 'never' : '')) + '</td><td>' + esc(d.due || '—') + '</td><td>' + (!d.due ? '<span class="tag warn">needs start date</span>' : d.overdue ? '<span class="tag bad">' + (-d.daysUntil) + ' days overdue</span>' : d.daysUntil <= 30 ? '<span class="tag warn">due in ' + d.daysUntil + ' days</span>' : '<span class="tag ok">OK</span>') + '</td><td><button class="btn small" data-action="service-done" data-id="' + esc(i.id) + '">Serviced today</button></td></tr>').join('');
+    return (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Last serviced</th><th>Next due</th><th>Status</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty"><p><b>No service schedules yet.</b></p><p>Open a model, choose Edit and set "Service every (months)".</p></div>') +
+      (noPlan > 0 && list.length ? '<p class="muted">' + noPlan + ' other record' + (noPlan === 1 ? '' : 's') + ' have no service schedule.</p>' : '');
+  }
+
+  /* ---------------- reports ---------------- */
+  function viewReports() {
+    const tabs = [['insurance', 'Insurance valuation'], ['summary', 'Collection summary'], ['orders', 'Pre-orders']];
+    let body = '';
+    if (ui.report === 'insurance') {
+      const r = C.insuranceReport(data.items, settings.highValue);
+      body = '<h2>Insurance valuation <span class="muted" style="font-size:.9rem">as of ' + esc(today()) + '</span></h2><div class="stats"><div class="stat"><b>' + r.records + '</b><span>Records (' + r.units + ' units)</span></div><div class="stat"><b>' + money(r.paid) + '</b><span>Total paid</span></div><div class="stat"><b>' + money(r.value) + '</b><span>Current value</span></div><div class="stat"><b>' + money(r.replacement) + '</b><span>Replacement value</span></div></div>' +
+        '<h3 class="section">High-value items (replacement ≥ ' + money(settings.highValue) + ' each)</h3>' + (r.high.length ? '<div class="tablewrap"><table><tr><th>Model</th><th class="num">Qty</th><th class="num">Replacement each</th><th class="num">Total</th></tr>' + r.high.map(x => '<tr><td>' + esc(x.item.name) + '<div class="muted">' + esc([x.item.manufacturer, x.item.productCode].filter(Boolean).join(' · ')) + '</div></td><td class="num">' + x.qty + '</td><td class="num">' + money(x.unitReplacement) + '</td><td class="num">' + money(x.replacement) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">None above the threshold. You can change it in Settings.</p>') +
+        '<h3 class="section">Full list</h3><div class="tablewrap"><table><tr><th>Model</th><th>Location</th><th class="num">Qty</th><th class="num">Paid</th><th class="num">Value</th><th class="num">Replacement</th></tr>' + r.rows.slice().sort((a, b) => (a.item.name || '').localeCompare(b.item.name || '')).map(x => '<tr><td>' + esc(x.item.name) + '<div class="muted">' + esc([x.item.manufacturer, x.item.productCode].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(x.item.location) + '</td><td class="num">' + x.qty + '</td><td class="num">' + money(x.paid) + '</td><td class="num">' + money(x.value) + '</td><td class="num">' + money(x.replacement) + '</td></tr>').join('') + '</table></div>';
+    } else if (ui.report === 'summary') {
+      const block = (title, key) => '<h3 class="section">By ' + title + '</h3><div class="tablewrap"><table><tr><th>' + esc(title) + '</th><th class="num">Records</th><th class="num">Units</th><th class="num">Paid</th><th class="num">Value</th></tr>' + C.summaryBy(data.items, key).map(r => '<tr><td>' + esc(r.key) + '</td><td class="num">' + r.records + '</td><td class="num">' + r.units + '</td><td class="num">' + money(r.paid) + '</td><td class="num">' + money(r.value) + '</td></tr>').join('') + '</table></div>';
+      body = '<h2>Collection summary</h2>' + block('type', 'type') + block('scale', 'scale') + block('manufacturer', 'manufacturer') + block('location', 'location');
+    } else {
+      const s = C.preorderSummary(data.preorders, today()), open = C.live(data.preorders).filter(p => C.OUTSTANDING.includes(p.status || 'Ordered')).sort((a, b) => (a.expectedDelivery || '9999').localeCompare(b.expectedDelivery || '9999'));
+      body = '<h2>Outstanding pre-orders</h2><div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance to pay</span></div></div>' +
+        (open.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Vendor</th><th>Ordered</th><th>Expected</th><th class="num">Total</th></tr>' + open.map(p => '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.vendor) + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + esc(p.expectedDelivery) + '</td><td class="num">' + money(C.num(p.cost) * C.qty(p)) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">No open pre-orders.</p>');
+    }
+    return '<div class="toolbar">' + tabs.map(t => '<button class="btn small' + (ui.report === t[0] ? ' primary' : '') + '" data-action="set-report" data-report="' + t[0] + '">' + t[1] + '</button>').join('') + '<span class="spacer"></span><button class="btn small" data-action="print">🖨 Print / save PDF</button></div>' + body;
+  }
+
+  /* ---------------- settings ---------------- */
+  function viewSettings() {
+    const configured = !!CFG.googleClientId;
+    return '<h3 class="section">Google Drive</h3><div class="row">' +
+      (configured ? '<button class="btn primary" data-action="sync-now">' + (settings.signedIn ? 'Sync now' : 'Sign in with Google') + '</button>' + (settings.signedIn ? '<button class="btn" data-action="sign-out">Sign out on this device</button>' : '') : '<div class="hint">Google sync is not set up yet. Add your Client ID to <code>config.js</code> (README, step 1). Everything still works on this device in the meantime.</div>') + '</div>' +
+      '<p class="muted">Data is stored as <code>collection.json</code> plus photos in the Drive folder “' + esc(CFG.driveFolderName || 'Rail Ledger Collection') + '”. ' + (settings.folderId ? 'Folder ID: <code>' + esc(settings.folderId) + '</code>' : '') + '</p>' +
+      '<form data-form="folder" class="grid"><div class="wide"><label for="folderlink">Using a shared collection? Paste the Drive folder link or ID</label><input id="folderlink" name="folder" placeholder="https://drive.google.com/drive/folders/…" value=""></div><div><button class="btn" type="submit">Use this folder</button></div></form>' +
+      '<h3 class="section">Preferences</h3><form data-form="prefs" class="grid">' + fld('currency', 'Currency symbol', settings.currency) + fld('highValue', 'High-value threshold (each)', settings.highValue, { type: 'number', min: 0, step: '1' }) + '<div><button class="btn" type="submit">Save</button></div></form>' +
+      '<h3 class="section">Import and export</h3><div class="row">' +
+      '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button></div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
+      '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
+      '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
+      '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
+  }
+
+  /* ---------------- shell ---------------- */
+  const VIEWS = [['collection', '🚂', 'Collection'], ['preorders', '📦', 'Pre-orders'], ['wishlist', '⭐', 'Wish list'], ['service', '🔧', 'Service'], ['reports', '📊', 'Reports'], ['settings', '⚙️', 'Settings']];
+  function renderNav() {
+    const openPO = C.preorderSummary(data.preorders, today()).count, overdue = serviceList().filter(x => x.d.overdue).length;
+    const badge = { preorders: openPO, service: overdue };
+    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48">Rail Ledger</div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('');
+  }
+  function render() {
+    renderNav();
+    const v = VIEWS.find(x => x[0] === ui.view) || VIEWS[0];
+    $('#title').textContent = v[2];
+    const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings }[ui.view]();
+    $('#main').innerHTML = html;
+    if (ui.view === 'collection') renderResults();
+    renderChip();
+  }
+
+  /* ---------------- file helpers ---------------- */
+  function download(name, text, mime) {
+    const a = document.createElement('a'); const blob = new Blob([text], { type: mime || 'text/csv;charset=utf-8' });
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const COLS = { items: C.ITEM_COLUMNS, preorders: C.PREORDER_COLUMNS, wishlist: C.WISHLIST_COLUMNS };
+  function readFile(input) { return new Promise((res, rej) => { const f = input.files && input.files[0]; if (!f) return rej(new Error('no file')); const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f); }); }
+
+  /* ---------------- events ---------------- */
+  const actions = {
+    nav(el) { ui.view = el.dataset.view; render(); window.scrollTo(0, 0); },
+    'close-dlg'() { dlg.close(); },
+    'add-item'() { editItem(null); },
+    'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
+    'edit-item'(el) { editItem(el.dataset.id); },
+    'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; editItem(null, copy); },
+    'delete-item'(el) { const i = find('items', el.dataset.id); if (i && confirm('Delete “' + i.name + '”? This syncs to your other devices.')) { remove('items', i.id); dlg.close(); render(); toast('Deleted'); } },
+    'del-service'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = (i.maintenance || []).filter(m => m.id !== el.dataset.mid); const dates = i.maintenance.map(m => m.date).sort(); i.lastServiced = dates.length ? dates[dates.length - 1] : ''; upsert('items', i); showItem(i.id); render(); },
+    'service-done'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = [{ id: C.uid(), date: today(), note: 'Serviced' }].concat(i.maintenance || []); i.lastServiced = today(); upsert('items', i); render(); toast('Logged'); },
+    'photo-view'(el) { photoURL({ id: el.dataset.pid, driveId: el.dataset.drive }).then(u => { if (u) lightbox(u); }); },
+    'photo-remove'(el) { if (!ui.draft) return; ui.draft.photos.splice(+el.dataset.idx, 1); $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); },
+    'add-preorder'() { editPreorder(null); },
+    'edit-preorder'(el) { editPreorder(el.dataset.id); },
+    'delete-preorder'(el) { const p = find('preorders', el.dataset.id); if (p && confirm('Delete the pre-order for “' + p.name + '”?')) { remove('preorders', p.id); render(); } },
+    'receive-preorder'(el) {
+      const p = find('preorders', el.dataset.id); if (!p) return;
+      if (!confirm('Mark “' + p.name + '” as received and add it to your collection?')) return;
+      const item = C.itemFromPreorder(p, today()); item.createdAt = Date.now();
+      p.status = 'Received'; p.receivedDate = today(); p.itemId = item.id;
+      upsert('items', item); upsert('preorders', p); render(); toast('Added to your collection');
+    },
+    'add-wish'() { editWish(null); },
+    'edit-wish'(el) { editWish(el.dataset.id); },
+    'delete-wish'(el) { const w = find('wishlist', el.dataset.id); if (w && confirm('Remove “' + w.name + '” from the wish list?')) { remove('wishlist', w.id); render(); } },
+    'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
+    'set-report'(el) { ui.report = el.dataset.report; render(); },
+    print() { window.print(); },
+    'sync-now'() { sync(true); },
+    'sign-out'() {
+      const t = drive.token; drive.token = null; settings.signedIn = false; saveSettings();
+      try { if (t && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t, () => { }); } catch (e) { /* ignore */ }
+      setStatus('', 'Signed out on this device'); render();
+    },
+    'export-csv'(el) { const k = el.dataset.kind; download('rail-ledger-' + k + '-' + today() + '.csv', C.recordsToCSV(data[k], COLS[k])); },
+    'export-json'() { download('rail-ledger-backup-' + today() + '.json', JSON.stringify(data, null, 1), 'application/json'); },
+    'import-csv'(el) { ui.importKind = el.dataset.kind; const f = $('#csvfile'); f.value = ''; f.click(); },
+    'import-json'() { const f = $('#jsonfile'); f.value = ''; f.click(); }
+  };
+  function lightbox(url) {
+    const d = document.createElement('dialog'); d.className = 'lightbox';
+    d.innerHTML = '<div class="dlg-head"><h2>Photo</h2><button type="button" class="btn small" aria-label="Close">✕</button></div><div class="dlg-body"><img alt="Photo" src="' + esc(url) + '"></div>';
+    document.body.appendChild(d); d.showModal();
+    d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => { if (e.target === d || e.target.closest('button')) d.close(); });
+  }
+
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-action]'); if (!el) return;
+    const fn = actions[el.dataset.action]; if (fn) fn(el, e);
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.card[data-action]')) { e.preventDefault(); showItem(e.target.dataset.id); }
+  });
+  function onFilter(e) {
+    const k = e.target.dataset && e.target.dataset.filter; if (!k) return;
+    ui[k] = e.target.value;
+    if (ui.view === 'collection') renderResults(); else render();
+  }
+  document.addEventListener('input', e => {
+    onFilter(e);
+    const form = e.target.closest && e.target.closest('form[data-form]');
+    if (form && (e.target.name === 'productCode' || e.target.name === 'manufacturer') && ['item', 'preorder', 'wish'].includes(form.dataset.form)) {
+      const f = formValues(form), dups = C.findDuplicates(data.items, f, form.dataset.form === 'item' ? form.dataset.id : null);
+      $('#duphint').innerHTML = dups.length ? '<div class="hint">⚠️ You already own ' + dups.map(d => '“' + esc(d.name) + '”' + (C.qty(d) > 1 ? ' (×' + C.qty(d) + ')' : '')).join(', ') + ' with this product code.</div>' : '';
+    }
+  });
+  document.addEventListener('change', async e => {
+    if (e.target.dataset && e.target.dataset.filter) return onFilter(e);
+    if (e.target.id === 'photoinput' && ui.draft) {
+      const msg = $('#photomsg'); msg.textContent = 'Processing…';
+      try {
+        for (const file of e.target.files) {
+          const blob = await resizeImage(file, 1600, 0.82), p = { id: C.uid(), driveId: '' };
+          await idb.put(p.id, blob); ui.draft.photos.push(p); ui.draft.added.push(p);
+        }
+        $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); msg.textContent = '';
+      } catch (err) { msg.textContent = 'Could not add that photo on this device.'; }
+      e.target.value = '';
+    } else if (e.target.id === 'csvfile') {
+      try {
+        const kind = ui.importKind, text = await readFile(e.target), res = C.importCSV(text, COLS[kind]);
+        if (!res.records.length) return toast('No rows found. Check that the first row has column headings.');
+        if (!confirm('Import ' + res.records.length + ' record' + (res.records.length === 1 ? '' : 's') + (res.skipped ? ' (' + res.skipped + ' rows without a name skipped)' : '') + '?')) return;
+        res.records.forEach(r => { r.createdAt = r.updatedAt; if (kind === 'items') { r.photos = []; r.maintenance = []; } if (kind === 'preorders' && !r.status) r.status = 'Ordered'; data[kind].push(r); });
+        persistLocal(); scheduleSync(); render(); toast('Imported ' + res.records.length);
+      } catch (err) { if (err.message !== 'no file') toast('Could not read that file.'); }
+    } else if (e.target.id === 'jsonfile') {
+      try {
+        const obj = JSON.parse(await readFile(e.target)); if (!validRemote(obj)) throw new Error('bad');
+        if (!confirm('Merge this backup into your collection? Newer edits win.')) return;
+        data = C.mergeData(data, normalizeData(obj)); persistLocal(); scheduleSync(); render(); toast('Backup merged');
+      } catch (err) { if (err.message !== 'no file') toast('That is not a Rail Ledger backup.'); }
+    }
+  });
+  document.addEventListener('submit', e => {
+    const form = e.target.closest('form[data-form]'); if (!form) return;
+    e.preventDefault();
+    const kind = form.dataset.form;
+    if (kind === 'item') saveItem(form);
+    else if (kind === 'preorder') savePreorder(form);
+    else if (kind === 'wish') saveWish(form);
+    else if (kind === 'service') {
+      const i = find('items', form.dataset.id), f = formValues(form); if (!i) return;
+      i.maintenance = [{ id: C.uid(), date: f.date, note: (f.note || '').trim() || 'Serviced' }].concat(i.maintenance || []);
+      const last = i.maintenance.map(m => m.date).sort().pop(); i.lastServiced = last;
+      upsert('items', i); showItem(i.id); render();
+    } else if (kind === 'prefs') {
+      const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); saveSettings(); render(); toast('Saved');
+    } else if (kind === 'folder') {
+      const raw = (formValues(form).folder || '').trim(); if (!raw) return;
+      const m = raw.match(/folders\/([A-Za-z0-9_-]+)/) || raw.match(/[?&]id=([A-Za-z0-9_-]+)/) || raw.match(/^([A-Za-z0-9_-]{10,})$/);
+      if (!m) return toast('That does not look like a Drive folder link.');
+      settings.folderId = m[1]; saveSettings(); toast('Folder set. Syncing…'); sync(true);
+    }
+  });
+
+  /* ---------------- start ---------------- */
+  render();
+  setStatus('', settings.signedIn ? 'Not synced yet. Tap Sync' : 'Saved on this device only');
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  if (settings.signedIn && CFG.googleClientId) {
+    // Try a silent reconnect once Google's library has loaded. If the browser blocks it, the Sync button is one tap away.
+    let tries = 0; const iv = setInterval(() => {
+      tries++;
+      if (window.google && google.accounts && google.accounts.oauth2) { clearInterval(iv); sync(false); }
+      else if (tries > 40) clearInterval(iv);
+    }, 250);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && drive.hasToken() && Date.now() - settings.lastSync > 60000) sync(false); });
+  window.addEventListener('online', () => { if (drive.hasToken() && dirty) sync(false); });
+})();

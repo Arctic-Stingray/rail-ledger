@@ -1,0 +1,296 @@
+/* Rail Ledger core logic: pure functions, no DOM. Runs in the browser and in Node (for tests). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const TABLES = ['items', 'preorders', 'wishlist'];
+  const TYPES = ['Locomotive', 'Passenger car', 'Freight car', 'Multiple unit', 'Caboose / Brake van', 'Accessory', 'Building', 'Track / Turnout', 'Controller / DCC', 'Decoder', 'Other'];
+  const CONDITIONS = ['New / boxed', 'Excellent', 'Good', 'Fair', 'Poor / needs work'];
+  const PREORDER_STATUSES = ['Ordered', 'Shipped', 'Delayed', 'Received', 'Cancelled'];
+  const OUTSTANDING = ['Ordered', 'Shipped', 'Delayed'];
+  const PRIORITIES = ['High', 'Medium', 'Low'];
+
+  const ITEM_COLUMNS = [
+    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'],
+    ['railroad', 'Railroad / Railway'], ['scale', 'Scale'], ['era', 'Era'], ['livery', 'Livery'],
+    ['condition', 'Condition'], ['quantity', 'Quantity'], ['purchaseDate', 'Purchase date'],
+    ['purchasePrice', 'Purchase price'], ['currentValue', 'Current value'], ['replacementValue', 'Replacement value'],
+    ['vendor', 'Vendor'], ['location', 'Location'], ['dccAddress', 'DCC address'], ['decoder', 'Decoder'],
+    ['cvs', 'CVs'], ['serviceIntervalMonths', 'Service interval (months)'], ['lastServiced', 'Last serviced'], ['notes', 'Notes']
+  ];
+  const PREORDER_COLUMNS = [
+    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'], ['scale', 'Scale'],
+    ['cost', 'Cost each'], ['quantity', 'Quantity'], ['deposit', 'Deposit paid'], ['vendor', 'Vendor'],
+    ['dateOrdered', 'Date ordered'], ['expectedDelivery', 'Expected delivery'], ['status', 'Status'], ['url', 'Website link'], ['notes', 'Notes']
+  ];
+  const WISHLIST_COLUMNS = [
+    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'], ['scale', 'Scale'],
+    ['price', 'Price'], ['vendor', 'Vendor'], ['url', 'Website link'], ['priority', 'Priority'], ['notes', 'Notes']
+  ];
+  const NUMERIC = new Set(['quantity', 'purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'cost', 'deposit', 'price']);
+
+  function uid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [] }; }
+
+  /* ---------- merge (last-write-wins per record, with tombstones) ---------- */
+  function mergeTable(a, b) {
+    const map = new Map();
+    for (const rec of a || []) map.set(rec.id, rec);
+    for (const rec of b || []) {
+      const cur = map.get(rec.id);
+      if (!cur) { map.set(rec.id, rec); continue; }
+      const ca = cur.updatedAt || 0, cb = rec.updatedAt || 0;
+      if (cb > ca) map.set(rec.id, rec);
+      else if (cb === ca && rec.deleted && !cur.deleted) map.set(rec.id, rec);
+    }
+    return [...map.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  }
+
+  function mergeData(local, remote) {
+    const out = emptyData();
+    for (const t of TABLES) out[t] = mergeTable(local && local[t], remote && remote[t]);
+    return out;
+  }
+
+  function purgeTombstones(data, olderThanMs, now) {
+    const cutoff = (now == null ? Date.now() : now) - olderThanMs;
+    const out = emptyData();
+    for (const t of TABLES) out[t] = (data[t] || []).filter(r => !(r.deleted && (r.updatedAt || 0) < cutoff));
+    return out;
+  }
+
+  function stableStringify(data) {
+    const sorted = emptyData();
+    for (const t of TABLES) sorted[t] = [...(data[t] || [])].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    return JSON.stringify(sorted);
+  }
+
+  function live(list) { return (list || []).filter(r => !r.deleted); }
+
+  /* ---------- numbers & dates ---------- */
+  function num(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ''));
+    return isFinite(n) ? n : 0;
+  }
+  function qty(r) { const q = Math.floor(num(r.quantity)); return q > 0 ? q : 1; }
+
+  function isDate(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+  function parseDate(s) { return isDate(s) ? new Date(s + 'T00:00:00Z') : null; }
+  function fmtDate(d) { return d.toISOString().slice(0, 10); }
+  function addMonths(s, n) {
+    const d = parseDate(s); if (!d) return null;
+    const y = d.getUTCFullYear(), m = d.getUTCMonth() + n, day = d.getUTCDate();
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return fmtDate(new Date(Date.UTC(y, m, Math.min(day, last))));
+  }
+  function daysBetween(a, b) { // b - a in whole days
+    const da = parseDate(a), db = parseDate(b);
+    if (!da || !db) return null;
+    return Math.round((db - da) / 86400000);
+  }
+  function todayStr(now) { const d = now ? new Date(now) : new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+  /* ---------- maintenance ---------- */
+  function serviceDue(item, today) {
+    const months = Math.floor(num(item.serviceIntervalMonths));
+    if (!months || months < 1) return null;
+    const base = item.lastServiced || item.purchaseDate;
+    if (!isDate(base)) return { due: null, daysUntil: null, overdue: false, neverServiced: true };
+    const due = addMonths(base, months);
+    const daysUntil = daysBetween(today, due);
+    return { due, daysUntil, overdue: daysUntil < 0, neverServiced: !item.lastServiced };
+  }
+
+  /* ---------- reports ---------- */
+  function insuranceReport(items, highValueThreshold) {
+    const list = live(items);
+    let paid = 0, value = 0, replacement = 0, units = 0;
+    const rows = list.map(i => {
+      const q = qty(i);
+      const rep = num(i.replacementValue) || num(i.currentValue) || num(i.purchasePrice);
+      const row = { item: i, qty: q, paid: num(i.purchasePrice) * q, value: (num(i.currentValue) || num(i.purchasePrice)) * q, replacement: rep * q, unitReplacement: rep };
+      paid += row.paid; value += row.value; replacement += row.replacement; units += q;
+      return row;
+    });
+    const threshold = highValueThreshold == null ? 200 : highValueThreshold;
+    const high = rows.filter(r => r.unitReplacement >= threshold).sort((a, b) => b.unitReplacement - a.unitReplacement);
+    return { records: list.length, units, paid, value, replacement, high, rows };
+  }
+
+  function summaryBy(items, key) {
+    const m = new Map();
+    for (const i of live(items)) {
+      const k = (i[key] || '(none)').toString().trim() || '(none)';
+      const cur = m.get(k) || { key: k, records: 0, units: 0, value: 0, paid: 0 };
+      const q = qty(i);
+      cur.records += 1; cur.units += q;
+      cur.value += (num(i.currentValue) || num(i.purchasePrice)) * q;
+      cur.paid += num(i.purchasePrice) * q;
+      m.set(k, cur);
+    }
+    return [...m.values()].sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
+  }
+
+  function preorderSummary(preorders, today) {
+    const list = live(preorders);
+    const outstanding = list.filter(p => OUTSTANDING.includes(p.status || 'Ordered'));
+    let total = 0, deposits = 0, units = 0, overdue = 0;
+    for (const p of outstanding) {
+      const q = qty(p);
+      total += num(p.cost) * q; deposits += num(p.deposit); units += q;
+      if (isDate(p.expectedDelivery) && p.expectedDelivery < today) overdue += 1;
+    }
+    return { count: outstanding.length, units, total, deposits, balance: Math.max(0, total - deposits), overdue };
+  }
+
+  function findDuplicates(items, probe, ignoreId) {
+    const code = (probe.productCode || '').trim().toLowerCase();
+    const maker = (probe.manufacturer || '').trim().toLowerCase();
+    if (!code) return [];
+    return live(items).filter(i => i.id !== ignoreId &&
+      (i.productCode || '').trim().toLowerCase() === code &&
+      (!maker || !(i.manufacturer || '').trim() || (i.manufacturer || '').trim().toLowerCase() === maker));
+  }
+
+  /* ---------- CVs ---------- */
+  function parseCVs(text) {
+    const out = [];
+    for (const line of String(text || '').split(/\r?\n/)) {
+      const m = line.match(/^\s*(?:CV)?\s*(\d{1,4})\s*[=:]\s*([^#]*?)\s*(?:#\s*(.*))?$/i);
+      if (m) out.push({ cv: parseInt(m[1], 10), value: m[2], note: (m[3] || '').trim() });
+    }
+    return out.sort((a, b) => a.cv - b.cv);
+  }
+  function cvsToText(cvs) { return (cvs || []).map(c => 'CV' + c.cv + '=' + c.value + (c.note ? ' # ' + c.note : '')).join('\n'); }
+  function cvsToCSV(cvs) { return (cvs || []).map(c => 'CV' + c.cv + '=' + c.value).join('; '); }
+  function cvsFromCSV(s) {
+    return parseCVs(String(s || '').split(/;/).join('\n'));
+  }
+
+  /* ---------- CSV ---------- */
+  function parseCSV(text) {
+    text = String(text || '').replace(/^\uFEFF/, '');
+    const rows = []; let row = [], field = '', inQ = false, i = 0;
+    while (i < text.length) {
+      const c = text[i];
+      if (inQ) {
+        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i += 2; continue; } inQ = false; i++; continue; }
+        field += c; i++; continue;
+      }
+      if (c === '"') { inQ = true; i++; continue; }
+      if (c === ',') { row.push(field); field = ''; i++; continue; }
+      if (c === '\r') { i++; continue; }
+      if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+      field += c; i++;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.some(f => String(f).trim() !== ''));
+  }
+
+  function csvCell(v) {
+    let s = v === null || v === undefined ? '' : String(v);
+    // Neutralise spreadsheet formula injection for text cells.
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function toCSV(rows) { return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+
+  function recordsToCSV(records, columns) {
+    const header = columns.map(c => c[1]);
+    const rows = live(records).map(r => columns.map(([key]) => {
+      if (key === 'cvs') return cvsToCSV(r.cvs);
+      return r[key] === undefined ? '' : r[key];
+    }));
+    return toCSV([header, ...rows]);
+  }
+
+  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  const SYNONYMS = {
+    name: ['name', 'model', 'description', 'title', 'item'], type: ['type', 'category', 'kind'],
+    manufacturer: ['manufacturer', 'maker', 'brand', 'make'], productCode: ['productcode', 'code', 'catalogue', 'catalog', 'catno', 'catalognumber', 'cataloguenumber', 'sku', 'partnumber', 'stocknumber'],
+    railroad: ['railroadrailway', 'railroad', 'railway', 'road', 'company'], scale: ['scale', 'gauge'], era: ['era', 'period'], livery: ['livery', 'paintscheme', 'paint'],
+    condition: ['condition'], quantity: ['quantity', 'qty', 'count'], purchaseDate: ['purchasedate', 'dateacquired', 'dateofpurchase', 'bought'],
+    purchasePrice: ['purchaseprice', 'pricepaid', 'paid', 'cost'], currentValue: ['currentvalue', 'value', 'marketvalue'], replacementValue: ['replacementvalue', 'insurancevalue'],
+    vendor: ['vendor', 'retailer', 'shop', 'store', 'supplier', 'boughtfrom'], location: ['location', 'storage', 'box', 'storagebox'],
+    dccAddress: ['dccaddress', 'address', 'loco address', 'locoaddress'], decoder: ['decoder', 'decodertype'], cvs: ['cvs', 'cv', 'cvsettings'],
+    serviceIntervalMonths: ['serviceintervalmonths', 'serviceinterval', 'serviceevery'], lastServiced: ['lastserviced', 'lastservice', 'serviced'], notes: ['notes', 'note', 'comments', 'remarks'],
+    cost: ['costeach', 'cost', 'price', 'unitprice', 'unitcost'], deposit: ['depositpaid', 'deposit'], dateOrdered: ['dateordered', 'ordered', 'orderdate'],
+    expectedDelivery: ['expecteddelivery', 'expected', 'eta', 'delivery', 'duedate', 'expecteddate'], status: ['status'], url: ['websitelink', 'website', 'url', 'link'],
+    price: ['price', 'cost', 'rrp'], priority: ['priority']
+  };
+
+  function normalizeDateInput(s) {
+    s = String(s || '').trim(); if (!s) return '';
+    if (isDate(s)) return s;
+    let m = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); // assume day-first only if first > 12
+    if (m) {
+      let a = +m[1], b = +m[2];
+      let day = a > 12 ? a : (b > 12 ? b : a), mon = a > 12 ? b : (b > 12 ? a : b);
+      return m[3] + '-' + String(mon).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+    }
+    return '';
+  }
+
+  function safeUrl(u) {
+    u = String(u || '').trim(); if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    try { const x = new URL(u); return (x.protocol === 'http:' || x.protocol === 'https:') ? x.href : ''; } catch (e) { return ''; }
+  }
+
+  function importCSV(text, columns, now) {
+    const rows = parseCSV(text);
+    if (rows.length < 2) return { records: [], skipped: 0 };
+    const headers = rows[0].map(norm);
+    const keys = columns.map(c => c[0]);
+    const map = {}; // column index -> key
+    headers.forEach((h, idx) => {
+      for (const key of keys) {
+        if (Object.values(map).includes(key)) continue;
+        if ((SYNONYMS[key] || [norm(key)]).map(norm).includes(h) || norm(key) === h) { map[idx] = key; break; }
+      }
+    });
+    const records = []; let skipped = 0; const t = now == null ? Date.now() : now;
+    for (const r of rows.slice(1)) {
+      const rec = { id: uid(), updatedAt: t };
+      for (const [idx, key] of Object.entries(map)) {
+        const raw = (r[idx] || '').trim();
+        if (key === 'cvs') { const c = cvsFromCSV(raw); if (c.length) rec.cvs = c; continue; }
+        if (NUMERIC.has(key)) { if (raw !== '') rec[key] = num(raw); continue; }
+        if (/date|serviced|expected/i.test(key) && key !== 'status') { rec[key] = normalizeDateInput(raw); continue; }
+        if (key === 'url') { rec.url = safeUrl(raw); continue; }
+        rec[key] = raw;
+      }
+      if (!rec.name && !rec.productCode) { skipped++; continue; }
+      if (!rec.name) rec.name = rec.productCode;
+      records.push(rec);
+    }
+    return { records, skipped };
+  }
+
+  function itemFromPreorder(p, today) {
+    return {
+      id: uid(), updatedAt: Date.now(), name: p.name || '', type: p.type || '', manufacturer: p.manufacturer || '', productCode: p.productCode || '',
+      scale: p.scale || '', quantity: qty(p), purchaseDate: today, purchasePrice: num(p.cost), replacementValue: num(p.cost),
+      vendor: p.vendor || '', notes: p.notes || '', photos: []
+    };
+  }
+
+  return {
+    TABLES, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
+    uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
+    insuranceReport, summaryBy, preorderSummary, findDuplicates,
+    parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
+    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder
+  };
+});

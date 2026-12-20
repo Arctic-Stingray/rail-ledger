@@ -1,0 +1,64 @@
+# Rail Ledger
+
+A model railroad collection manager that runs on Mac and iPad as an installable web app and keeps its data in **your own Google Drive**.
+
+**Included:** collection inventory with photos, DCC address and CV settings, service schedules, pre-order tracking (type, cost, quantity, vendor, date ordered, expected delivery, vendor link, status, deposits), wish list, duplicate-purchase warnings, reports (insurance valuation, collection summary, outstanding pre-orders), CSV import/export, full JSON backup, and family or club sharing through a shared Drive folder.
+
+It works offline. Edits are saved on the device first and synced to Drive when you are signed in.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html`, `styles.css`, `app.js` | The app |
+| `core.js` | Data logic (merging, CSV, reports), unit tested |
+| `config.js` | **You edit this**: your Google Client ID |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and install-to-Home-Screen |
+| `tests/core.test.js` | Run with `node --test tests/core.test.js` |
+
+## Setup (about 15 minutes, once)
+
+### 1. Create a Google OAuth Client ID (free)
+
+1. Go to <https://console.cloud.google.com/> and create a project (for example "Rail Ledger").
+2. **APIs & Services ▸ Library**: enable **Google Drive API**.
+3. **APIs & Services ▸ OAuth consent screen** (or "Google Auth Platform"): choose **External**, fill in the app name and your email. Leave the app in **Testing**. Under **Test users**, add your Google account and each family or club member's Google account.
+4. **Credentials ▸ Create credentials ▸ OAuth client ID ▸ Web application.** Under **Authorized JavaScript origins**, add the address where you will host the app (step 2), for example `https://yourname.github.io`. For trying it on your Mac first, also add `http://localhost:8080`.
+5. Copy the Client ID and paste it into `config.js`.
+
+Google will show an "unverified app" warning on first sign-in because the app is in Testing mode. For a personal or family app that is expected: click **Advanced ▸ Continue**. In Testing mode Google may ask you to sign in again about once a week.
+
+### 2. Host the files (the iPad needs an https address)
+
+The files are static, so any static host works. The simplest free option is **GitHub Pages**:
+
+1. Create a GitHub repository and upload everything in this folder.
+2. **Settings ▸ Pages**, deploy from the `main` branch, root folder.
+3. Your address will be `https://<username>.github.io/<repo>/`. Add `https://<username>.github.io` as an authorized JavaScript origin (step 1.4).
+
+To try it locally on your Mac first: open Terminal in this folder and run `python3 -m http.server 8080`, then visit <http://localhost:8080>.
+
+The host only serves the app's code. Your collection data never goes there; it lives in your browser and your Drive.
+
+### 3. Install it
+
+- **Mac, Safari:** File ▸ Add to Dock. **Chrome/Edge:** use the install icon in the address bar.
+- **iPad, Safari:** Share ▸ Add to Home Screen. Installing matters on iPad: Safari can clear data from sites that are not installed after a few weeks unused.
+
+Open the app, go to **Settings ▸ Sign in with Google**, and approve access. It creates a Drive folder called **Rail Ledger Collection** containing `collection.json` and your photos.
+
+## Sharing with family or a club
+
+1. Whoever creates the collection first signs in, then shares the **Rail Ledger Collection** folder in Google Drive with the others as **Editor**.
+2. Everyone else must be listed as a **Test user** (step 1.3), then signs in. The app finds the shared folder by name. If they signed in before the folder was shared, paste the folder link under **Settings ▸ Using a shared collection**.
+
+Records merge per item, and the most recent edit wins. If two people edit the **same** model at about the same time, one edit is lost. Different models never conflict. Deleted items stay as hidden markers for 90 days so deletions reach every device.
+
+## Notes and limits
+
+- The app asks for full Google Drive access (`drive` scope). It is needed to open a folder someone else shared with you. The app only touches its own folder.
+- Syncing runs after edits (about 3 seconds later), when you reopen the app, and when you tap **Sync**. Google's sign-in token lasts about an hour, after which the status bar shows "Tap Sync". That is a browser rule for sign-in popups.
+- Value fields (price, current value, replacement value) are **per unit**. Reports multiply by quantity.
+- Photos are resized to 1600 px JPEGs (a few hundred KB each) so Drive and the iPad stay fast.
+- Not included yet: AI identification from a photo, a built-in product database, QR/NFC storage labels, and a Chrome extension for saving wish-list items from shops.
+- Keep a backup now and then: **Settings ▸ Full backup (JSON)** and the CSV exports.

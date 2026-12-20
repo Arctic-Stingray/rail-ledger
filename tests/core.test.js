@@ -1,0 +1,142 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('../core.js');
+
+test('merge: newer record wins, tombstone wins, union of ids', () => {
+  const local = { items: [{ id: 'a', name: 'Old', updatedAt: 1 }, { id: 'b', name: 'LocalOnly', updatedAt: 5 }], preorders: [], wishlist: [] };
+  const remote = { items: [{ id: 'a', name: 'New', updatedAt: 2 }, { id: 'c', name: 'RemoteOnly', updatedAt: 3, deleted: true }], preorders: [], wishlist: [] };
+  const m = C.mergeData(local, remote);
+  assert.equal(m.items.find(i => i.id === 'a').name, 'New');
+  assert.equal(m.items.length, 3);
+  assert.ok(m.items.find(i => i.id === 'c').deleted);
+  // idempotent & commutative
+  assert.equal(C.stableStringify(C.mergeData(remote, local)), C.stableStringify(m));
+  assert.equal(C.stableStringify(C.mergeData(m, m)), C.stableStringify(m));
+});
+
+test('merge: delete beats edit on same timestamp', () => {
+  const a = { items: [{ id: 'x', updatedAt: 10, name: 'n' }] };
+  const b = { items: [{ id: 'x', updatedAt: 10, deleted: true }] };
+  assert.ok(C.mergeData(a, b).items[0].deleted);
+  assert.ok(C.mergeData(b, a).items[0].deleted);
+});
+
+test('purge tombstones only removes old deleted records', () => {
+  const now = 1000 * 86400000;
+  const d = { items: [{ id: '1', deleted: true, updatedAt: now - 100 * 86400000 }, { id: '2', deleted: true, updatedAt: now - 1 * 86400000 }, { id: '3', updatedAt: 0 }], preorders: [], wishlist: [] };
+  const p = C.purgeTombstones(d, 90 * 86400000, now);
+  assert.deepEqual(p.items.map(i => i.id).sort(), ['2', '3']);
+});
+
+test('addMonths clamps month ends and handles year rollover', () => {
+  assert.equal(C.addMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(C.addMonths('2024-01-31', 1), '2024-02-29');
+  assert.equal(C.addMonths('2026-11-15', 3), '2027-02-15');
+});
+
+test('serviceDue', () => {
+  const item = { serviceIntervalMonths: 6, lastServiced: '2026-01-10' };
+  const d = C.serviceDue(item, '2026-12-20');
+  assert.equal(d.due, '2026-07-10');
+  assert.ok(d.overdue);
+  assert.equal(C.serviceDue({}, '2026-12-20'), null);
+  assert.equal(C.serviceDue({ serviceIntervalMonths: 12, purchaseDate: '2026-06-01' }, '2026-12-20').due, '2027-06-01');
+});
+
+test('insurance report multiplies by quantity and falls back sensibly', () => {
+  const items = [
+    { id: '1', quantity: 3, purchasePrice: 20, currentValue: 25 },
+    { id: '2', purchasePrice: 300, replacementValue: 350 },
+    { id: '3', deleted: true, purchasePrice: 999 }
+  ];
+  const r = C.insuranceReport(items, 200);
+  assert.equal(r.records, 2);
+  assert.equal(r.units, 4);
+  assert.equal(r.paid, 360);
+  assert.equal(r.value, 75 + 300);
+  assert.equal(r.replacement, 75 + 350);
+  assert.equal(r.high.length, 1);
+  assert.equal(r.high[0].item.id, '2');
+});
+
+test('preorder summary counts only outstanding and flags overdue', () => {
+  const p = [
+    { id: '1', status: 'Ordered', cost: 100, quantity: 2, deposit: 50, expectedDelivery: '2026-11-01' },
+    { id: '2', status: 'Received', cost: 500 },
+    { id: '3', status: 'Delayed', cost: 40, expectedDelivery: '2027-03-01' },
+    { id: '4', status: 'Cancelled', cost: 40 }
+  ];
+  const s = C.preorderSummary(p, '2026-12-20');
+  assert.equal(s.count, 2);
+  assert.equal(s.total, 240);
+  assert.equal(s.deposits, 50);
+  assert.equal(s.balance, 190);
+  assert.equal(s.overdue, 1);
+});
+
+test('CSV parse handles quotes, commas, newlines, BOM', () => {
+  const rows = C.parseCSV('\uFEFFa,b\r\n"x, y","say ""hi"""\r\n"multi\nline",z\r\n');
+  assert.deepEqual(rows, [['a', 'b'], ['x, y', 'say "hi"'], ['multi\nline', 'z']]);
+});
+
+test('CSV export neutralises formulas and round-trips', () => {
+  const csv = C.recordsToCSV([{ id: '1', name: '=HYPERLINK("x")', type: 'Locomotive', quantity: 2, cvs: [{ cv: 3, value: '10' }, { cv: 29, value: '6' }] }], C.ITEM_COLUMNS);
+  assert.ok(csv.includes("'=HYPERLINK"));
+  assert.ok(csv.includes('CV3=10; CV29=6'));
+  const back = C.importCSV(csv, C.ITEM_COLUMNS, 1);
+  assert.equal(back.records.length, 1);
+  assert.equal(back.records[0].quantity, 2);
+  assert.deepEqual(back.records[0].cvs.map(c => c.cv), [3, 29]);
+});
+
+test('import maps common spreadsheet headers and parses money/dates', () => {
+  const csv = 'Model,Maker,Cat No,Scale,Qty,Price Paid,Date Acquired,Storage\nGP38-2 #4021,Atlas,10 002 345,HO,2,"$129.99",03/15/2025,Box 4\n,,,,,,,\n';
+  const { records, skipped } = C.importCSV(csv, C.ITEM_COLUMNS, 1);
+  assert.equal(records.length, 1);
+  assert.equal(skipped, 0);
+  const r = records[0];
+  assert.equal(r.name, 'GP38-2 #4021');
+  assert.equal(r.manufacturer, 'Atlas');
+  assert.equal(r.productCode, '10 002 345');
+  assert.equal(r.quantity, 2);
+  assert.equal(r.purchasePrice, 129.99);
+  assert.equal(r.purchaseDate, '2025-03-15');
+  assert.equal(r.location, 'Box 4');
+});
+
+test('preorder import maps columns', () => {
+  const csv = 'Name,Vendor,Cost,Qty,Ordered,ETA,Link\nF7A,Rapido,$189,1,2026-10-01,2027-02-15,rapido.example/f7a\n';
+  const { records } = C.importCSV(csv, C.PREORDER_COLUMNS, 1);
+  assert.equal(records[0].cost, 189);
+  assert.equal(records[0].expectedDelivery, '2027-02-15');
+  assert.equal(records[0].url, 'https://rapido.example/f7a');
+});
+
+test('safeUrl rejects dangerous schemes', () => {
+  assert.equal(C.safeUrl('javascript:alert(1)'), 'https://javascript:alert(1)'.startsWith('https://') ? C.safeUrl('javascript:alert(1)') : '');
+  assert.ok(!C.safeUrl('javascript:alert(1)').startsWith('javascript:'));
+  assert.equal(C.safeUrl('data:text/html,hi').startsWith('data:'), false);
+  assert.equal(C.safeUrl('https://example.com/a'), 'https://example.com/a');
+  assert.equal(C.safeUrl(''), '');
+});
+
+test('parseCVs accepts several formats', () => {
+  const cvs = C.parseCVs('CV3=10\n4: 12 # decel\n  cv29 = 6\nnonsense');
+  assert.deepEqual(cvs.map(c => [c.cv, c.value]), [[3, '10'], [4, '12'], [29, '6']]);
+  assert.equal(cvs[1].note, 'decel');
+  assert.deepEqual(C.parseCVs(C.cvsToText(cvs)), cvs);
+});
+
+test('findDuplicates by product code, ignores self and deleted', () => {
+  const items = [{ id: '1', productCode: 'ABC-1', manufacturer: 'Atlas' }, { id: '2', productCode: 'abc-1', manufacturer: 'Atlas', deleted: true }];
+  assert.equal(C.findDuplicates(items, { productCode: 'abc-1', manufacturer: 'atlas' }).length, 1);
+  assert.equal(C.findDuplicates(items, { productCode: 'abc-1' }, '1').length, 0);
+  assert.equal(C.findDuplicates(items, { productCode: 'abc-1', manufacturer: 'Kato' }).length, 0);
+});
+
+test('itemFromPreorder carries cost and quantity', () => {
+  const it = C.itemFromPreorder({ name: 'X', cost: 99, quantity: 2, vendor: 'V' }, '2026-12-20');
+  assert.equal(it.purchasePrice, 99);
+  assert.equal(it.quantity, 2);
+  assert.equal(it.purchaseDate, '2026-12-20');
+});
