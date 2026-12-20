@@ -224,16 +224,24 @@
     if (!r || !(len > 0)) return null;
     return Math.round((r.initial + r.perInch * len) * 100) / 100;
   }
-  // { status: 'noscale'|'nolength'|'noweight'|'ok'|'light'|'heavy', recommended, diff, row }. "ok" = within ±0.25 oz (the app's allowance; RP-20.1 sets none).
-  function weightCheck(item) {
+  // { status: 'noscale'|'nolength'|'noweight'|'ok'|'light'|'heavy', recommended, low, high, tolPct, diff, row }.
+  // "ok" = actual within recommended ± tolPct percent (default 2%, the user's own allowance; RP-20.1 sets none).
+  const WEIGHT_TOL_DEFAULT = 2;
+  function weightTol(p) { const n = typeof p === 'number' ? p : parseFloat(String(p == null ? '' : p).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? Math.min(n, 50) : WEIGHT_TOL_DEFAULT; }
+  function weightCheck(item, tolPct) {
+    const tol = weightTol(tolPct);
     const row = nmraWeightRow(item && item.scale), len = num(item && item.carLength);
-    if (!row) return { status: 'noscale', recommended: null, diff: null, row: null };
-    if (!(len > 0)) return { status: 'nolength', recommended: null, diff: null, row };
+    const base = { recommended: null, low: null, high: null, tolPct: tol, diff: null, row };
+    if (!row) return Object.assign(base, { status: 'noscale', row: null });
+    if (!(len > 0)) return Object.assign(base, { status: 'nolength' });
     const recommended = recommendedWeight(item.scale, len);
+    const r2 = x => Math.round(x * 100) / 100;
+    const low = r2(recommended * (1 - tol / 100)), high = r2(recommended * (1 + tol / 100));
+    Object.assign(base, { recommended, low, high });
     const w = item.carWeight === '' || item.carWeight == null ? null : num(item.carWeight);
-    if (w == null || !(w > 0)) return { status: 'noweight', recommended, diff: null, row };
-    const diff = Math.round((w - recommended) * 100) / 100;
-    return { status: Math.abs(diff) <= 0.25 ? 'ok' : diff < 0 ? 'light' : 'heavy', recommended, diff, row };
+    if (w == null || !(w > 0)) return Object.assign(base, { status: 'noweight' });
+    const diff = r2(w - recommended);
+    return Object.assign(base, { diff, status: w >= low - 1e-9 && w <= high + 1e-9 ? 'ok' : w < low ? 'light' : 'heavy' });
   }
 
   /* ---------- maintenance ---------- */
@@ -644,7 +652,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

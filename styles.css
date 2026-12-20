@@ -210,3 +210,4 @@ label.inline input { width: auto; min-height: 0; }
 
 /* weight over/under (v3.14): Excel "light red fill with dark red text" */
 .tag.wtbad { background: #FFC7CE; color: #9C0006; border-color: #FFC7CE; font-weight: 600; }
+.tag.wtok { background: #C6EFCE; color: #006100; border-color: #C6EFCE; font-weight: 600; }

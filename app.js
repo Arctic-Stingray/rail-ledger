@@ -448,13 +448,14 @@
   /* car weight (v3.13) */
   function fmtOz(oz) { return (Math.round(oz * 100) / 100) + ' oz (' + Math.round(oz * C.OZ_TO_G) + ' g)'; }
   function weightHtml(i) {
-    const w = C.weightCheck(i || {});
+    const w = C.weightCheck(i || {}, settings.weightTolPct);
     if (w.status === 'noscale') return '<span class="muted">Recommended weight: set the scale to ' + C.NMRA_WEIGHT.scales.map(r => r.scale).join(', ') + ' to see it.</span>';
     if (w.status === 'nolength') return '<span class="muted">Recommended weight: enter the car body length.</span>';
     const rec = 'NMRA recommended weight: <b>' + fmtOz(w.recommended) + '</b> <span class="muted">(' + esc(w.row.scale) + ': ' + w.row.initial + ' oz + ' + w.row.perInch + ' oz per inch)</span>';
-    if (w.status === 'noweight') return rec;
-    const d = Math.abs(w.diff);
-    return rec + '<br>' + (w.status === 'ok' ? '<span class="tag ok">Weight OK</span>' : w.status === 'light' ? '<span class="tag wtbad">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag wtbad">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
+    const range = '<br>Range (±' + w.tolPct + '%): <b>' + w.low + ' – ' + w.recommended + ' – ' + w.high + ' oz</b> <span class="muted">(low – target – high)</span>';
+    if (w.status === 'noweight') return rec + range;
+    const d = Math.abs(w.diff), act = Math.round(C.num(i.carWeight) * 100) / 100;
+    return rec + range + '<br>' + (w.status === 'ok' ? '<span class="tag wtok">✓ ' + act + ' oz is within range</span>' : w.status === 'light' ? '<span class="tag wtbad">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag wtbad">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
   }
 
   /* service checklist (v3.12) */
@@ -754,7 +755,7 @@
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
       '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
-      '<h3 class="section">Car weight table (NMRA)</h3><p class="muted">Recommended weight = starting weight + weight per inch of car body length. Source: ' + linkTag(C.NMRA_WEIGHT.url, C.NMRA_WEIGHT.source) + '. "Weight OK" means within 0.25 oz, which is the app\'s own allowance: the NMRA gives no tolerance.</p><div class="tablewrap"><table><tr><th>Scale</th><th class="num">Starting weight</th><th class="num">Plus per inch</th><th class="num">Example: 6 in car</th></tr>' + C.NMRA_WEIGHT.scales.map(r => '<tr><td>' + esc(r.scale) + '</td><td class="num">' + r.initial + ' oz</td><td class="num">' + r.perInch + ' oz</td><td class="num">' + C.recommendedWeight(r.scale, 6) + ' oz</td></tr>').join('') + '</table></div>' +
+      '<h3 class="section">Car weight table (NMRA)</h3><p class="muted">Recommended weight = starting weight + weight per inch of car body length. Source: ' + linkTag(C.NMRA_WEIGHT.url, C.NMRA_WEIGHT.source) + '.</p><form data-form="weighttol" class="grid"><div><label for="f_weightTolPct">Allowed range ± (percent)</label><input id="f_weightTolPct" name="weightTolPct" type="number" min="0" max="50" step="0.1" inputmode="decimal" value="' + esc(C.weightTol(settings.weightTolPct)) + '"></div><div class="row" style="align-items:flex-end"><button class="btn" type="submit">Save</button><button class="btn" type="button" data-action="weighttol-reset">Reset to default (' + C.WEIGHT_TOL_DEFAULT + '%)</button></div></form><p class="muted">A car whose actual weight is within this percent of the recommended weight shows in green. The NMRA gives no tolerance, so this is your own choice. It is saved on this device.</p><div class="tablewrap"><table><tr><th>Scale</th><th class="num">Starting weight</th><th class="num">Plus per inch</th><th class="num">Example: 6 in car</th></tr>' + C.NMRA_WEIGHT.scales.map(r => '<tr><td>' + esc(r.scale) + '</td><td class="num">' + r.initial + ' oz</td><td class="num">' + r.perInch + ' oz</td><td class="num">' + C.recommendedWeight(r.scale, 6) + ' oz</td></tr>').join('') + '</table></div>' +
       '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b> <button class="btn small" data-action="check-update">Check for updates</button></p><p class="muted">The app checks for a new version every minute while it is open, and when you tap Sync.</p>' +
       '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
   }
@@ -1037,6 +1038,7 @@
     'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; delete copy.assetId; editItem(null, copy); },
     'delete-item'(el) { const i = find('items', el.dataset.id); if (i && confirm('Delete “' + i.name + '”? This syncs to your other devices.')) { remove('items', i.id); dlg.close(); render(); toast('Deleted'); } },
     'del-service'(el) { const i = find('items', el.dataset.id); if (!i) return; i.maintenance = (i.maintenance || []).filter(m => m.id !== el.dataset.mid); const dates = i.maintenance.map(m => m.date).sort(); i.lastServiced = dates.length ? dates[dates.length - 1] : ''; upsert('items', i); showItem(i.id); render(); },
+    'weighttol-reset'() { settings.weightTolPct = C.WEIGHT_TOL_DEFAULT; saveSettings(); render(); toast('Weight range reset to ±' + C.WEIGHT_TOL_DEFAULT + '%'); },
     'service-done'(el) { const i = find('items', el.dataset.id); if (!i) return; logServiceDialog(i); },
     'photo-view'(el) { photoURL({ id: el.dataset.pid, driveId: el.dataset.drive }).then(u => { if (u) lightbox(u); }); },
     'photo-remove'(el) { if (!ui.draft) return; ui.draft.photos.splice(+el.dataset.idx, 1); $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); },
@@ -1201,6 +1203,8 @@
     } else if (kind === 'lbl-nudge') {
       const f = formValues(form), clamp = x => Math.max(-0.5, Math.min(0.5, C.num(x)));
       settings.labelNudgeX = clamp(f.labelNudgeX); settings.labelNudgeY = clamp(f.labelNudgeY); saveSettings(); renderLabelSide(); toast('Alignment saved on this device');
+    } else if (kind === 'weighttol') {
+      settings.weightTolPct = C.weightTol(formValues(form).weightTolPct); saveSettings(); render(); toast('Weight range set to ±' + settings.weightTolPct + '%');
     } else if (kind === 'prefs') {
       const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); settings.poRemindDays = Math.min(365, Math.max(0, Math.floor(C.num(f.poRemindDays)))); saveSettings(); render(); toast('Saved');
     } else if (kind === 'folder') {

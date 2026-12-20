@@ -404,7 +404,13 @@ test('NMRA RP-20.1 car weight', () => {
   assert.equal(C.nmraWeightRow('HO scale (1:87.1)').scale, 'HO');
   assert.equal(C.recommendedWeight('HO', ''), null);
   assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 3 }).status, 'light');
-  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4.2 }).status, 'ok');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4.08 }).status, 'ok');   // 2% of 4 oz = 0.08
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 3.92 }).status, 'ok');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4.2 }).status, 'heavy');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4.2 }, 5).status, 'ok');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4 }, 0).status, 'ok');
+  const w = C.weightCheck({ scale: 'HO', carLength: 6 }); assert.deepEqual([w.low, w.recommended, w.high, w.tolPct], [3.92, 4, 4.08, 2]);
+  assert.equal(C.weightTol(''), 2); assert.equal(C.weightTol('abc'), 2); assert.equal(C.weightTol(-1), 2); assert.equal(C.weightTol(3.5), 3.5);
   assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 5 }).status, 'heavy');
   assert.equal(C.weightCheck({ scale: 'HO', carLength: 6 }).status, 'noweight');
   assert.equal(C.weightCheck({ scale: 'HO' }).status, 'nolength');
