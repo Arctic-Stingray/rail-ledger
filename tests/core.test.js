@@ -205,3 +205,18 @@ test('pick lists: values in use but not on a list; lists never raise conflicts',
   const l = { lists: [{ id: 'manufacturer:x', list: 'manufacturer', value: 'X', updatedAt: 5 }] }, r = { lists: [{ id: 'manufacturer:x', deleted: true, updatedAt: 6 }] };
   assert.deepEqual(C.findConflicts(l, r, base), []);
 });
+
+test('pick lists: a collection seeded by 3.2 gets the new vendor and decoder lists once', () => {
+  const old = { items: [], preorders: [], wishlist: [], lists: [{ id: 'seed:v1', updatedAt: 1 }, { id: 'manufacturer:kato', list: 'manufacturer', value: 'Kato', updatedAt: 1 }] };
+  const d = C.seedLists(old);
+  assert.deepEqual(C.listValues(d, 'manufacturer'), ['Kato']); // v1 not re-added
+  assert.deepEqual(C.listValues(d, 'decoderType'), ['Blunami', 'Econami', 'Paragon 3', 'Paragon 4', 'Tsunami']);
+  assert.ok(C.listValues(d, 'vendor').includes('Trainworld'));
+  assert.ok(C.listValues(d, 'decoder').includes('ESU'));
+  assert.equal(C.seedLists(d), d);
+});
+
+test('import maps decoder brand, type and version headers', () => {
+  const r = C.importCSV('Name,DCC Manufacturer,Decoder Type,Decoder Version\nGP38,SoundTraxx,Blunami,1.2\n', C.ITEM_COLUMNS).records[0];
+  assert.equal(r.decoder, 'SoundTraxx'); assert.equal(r.decoderType, 'Blunami'); assert.equal(r.decoderVersion, '1.2');
+});

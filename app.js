@@ -299,7 +299,6 @@
   const iconFor = t => TYPE_ICON[t] || '🧩';
   function uniq(list) { return [...new Set(list.map(s => (s || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
   function datalist(id, vals) { return '<datalist id="' + id + '">' + vals.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>'; }
-  function allVendors() { return uniq([].concat(...C.TABLES.map(t => C.live(data[t]).map(r => r.vendor)))); }
   function fld(name, label, value, opts) {
     opts = opts || {};
     const id = 'f_' + name, cls = opts.wide ? ' class="wide"' : '', v = value == null ? '' : value;
@@ -403,7 +402,7 @@
   function filteredItems() {
     const q = ui.q.trim().toLowerCase();
     const list = C.live(data.items).filter(i => (!ui.type || i.type === ui.type) && (!ui.scale || i.scale === ui.scale) &&
-      (!q || [i.name, i.manufacturer, i.productCode, i.railroad, i.livery, i.location, i.notes, i.era, i.dccAddress, i.vendor].join(' ').toLowerCase().includes(q)));
+      (!q || [i.name, i.manufacturer, i.productCode, i.railroad, i.livery, i.location, i.notes, i.era, i.dccAddress, i.vendor, i.decoder, i.decoderType].join(' ').toLowerCase().includes(q)));
     const by = {
       name: (a, b) => (a.name || '').localeCompare(b.name || ''),
       recent: (a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0),
@@ -447,7 +446,7 @@
       ((i.photos || []).length ? '<div class="photos">' + i.photos.map(p => '<div class="ph" data-action="photo-view" data-pid="' + esc(p.id) + '" data-drive="' + esc(p.driveId || '') + '">' + photoImg(p) + '</div>').join('') + '</div>' : '') +
       '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product code', esc(i.productCode)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
       kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
-      ((i.dccAddress || i.decoder || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('Address', esc(i.dccAddress)) + kv('Decoder', esc(i.decoder)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
+      ((i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
       '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
       '<form data-form="service" data-id="' + esc(i.id) + '" class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Add service entry</label><input id="sv_note" name="note" placeholder="Cleaned wheels, oiled gearbox…"></div><div><button class="btn" type="submit">Add entry</button></div></form></div>';
@@ -460,14 +459,14 @@
   function itemFormHtml(i) {
     const v = i || {};
     const draftPhotos = ui.draft.photos;
-    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) +
+    return datalist('dl_scale', SCALES) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) +
       '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) +
       pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
       fld('condition', 'Condition', v.condition, { options: C.CONDITIONS }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '</div>' +
       '<div id="duphint"></div>' +
-      '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) +
+      '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
-      '<fieldset><legend>DCC</legend><div class="grid">' + fld('dccAddress', 'Loco address', v.dccAddress) + fld('decoder', 'Decoder', v.decoder) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
+      '<fieldset><legend>DCC</legend><div class="grid">' + fld('dccAddress', 'Loco address', v.dccAddress) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
       '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -483,7 +482,7 @@
   function saveItem(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('items', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now(), maintenance: [] }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'railroad', 'scale', 'era', 'livery', 'condition', 'purchaseDate', 'vendor', 'location', 'dccAddress', 'decoder', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'railroad', 'scale', 'era', 'livery', 'condition', 'purchaseDate', 'vendor', 'location', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
     rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
     for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths']) rec[k] = numOrBlank(f[k]);
     rec.cvs = C.parseCVs(f.cvsText);
@@ -514,10 +513,10 @@
   }
   function preorderFormHtml(p) {
     const v = p || {};
-    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) +
+    return datalist('dl_scale', SCALES) +
       '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
       '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
-      fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
+      pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
   }
   function editPreorder(id, prefill, fromWish) {
@@ -548,8 +547,8 @@
   }
   function editWish(id) {
     const w = id ? find('wishlist', id) : null, v = w || {};
-    formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
+    formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
   }
   function saveWish(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
@@ -600,7 +599,7 @@
       '<p class="muted">Data is stored as <code>collection.json</code> plus photos in the Drive folder “' + esc(CFG.driveFolderName || 'Rail Ledger Collection') + '”. ' + (settings.folderId ? 'Folder ID: <code>' + esc(settings.folderId) + '</code>' : '') + '</p>' +
       '<form data-form="folder" class="grid"><div class="wide"><label for="folderlink">Using a shared collection? Paste the Drive folder link or ID</label><input id="folderlink" name="folder" placeholder="https://drive.google.com/drive/folders/…" value=""></div><div><button class="btn" type="submit">Use this folder</button></div></form>' +
       '<h3 class="section">Preferences</h3><form data-form="prefs" class="grid">' + fld('currency', 'Currency symbol', settings.currency) + fld('highValue', 'High-value threshold (each)', settings.highValue, { type: 'number', min: 0, step: '1' }) + '<div><button class="btn" type="submit">Save</button></div></form>' +
-      '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered for these fields when you add or edit a model. Changes sync to your other devices.</p><div class="row">' +
+      '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered in the model, pre-order and wish list forms. Changes sync to your other devices.</p><div class="row">' +
       C.PICK_LISTS.map(([k, label]) => '<button class="btn" data-action="pick-manage" data-list="' + k + '">' + esc(label) + ' (' + C.listValues(data, k).length + ')</button>').join('') + '</div>' +
       '<h3 class="section">Import and export</h3><div class="row">' +
       '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button></div><div class="row" style="margin-top:8px">' +
