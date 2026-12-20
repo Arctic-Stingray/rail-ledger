@@ -390,3 +390,26 @@ test('service checklist: tasks by type and last done per task', () => {
   assert.deepEqual(C.lastDoneByTask(item), { wheels: '2026-06-01', gears: '2026-01-05' });
   assert.equal(C.serviceTaskLabel('wheels'), 'Clean wheels');
 });
+
+test('NMRA RP-20.1 car weight', () => {
+  assert.equal(C.recommendedWeight('HO', 6), 4);          // 1 + 0.5 × 6
+  assert.equal(C.recommendedWeight('HO 1:87', 6.5), 4.25);
+  assert.equal(C.recommendedWeight('N', 4), 1.1);         // 0.5 + 0.15 × 4
+  assert.equal(C.recommendedWeight('O', 10), 15);
+  assert.equal(C.nmraWeightRow('HOn3').initial, 0.75);
+  assert.equal(C.nmraWeightRow('0n3').scale, 'On3');
+  assert.equal(C.nmraWeightRow('On30'), null);
+  assert.equal(C.nmraWeightRow('OO'), null);
+  assert.equal(C.nmraWeightRow('Z'), null);
+  assert.equal(C.nmraWeightRow('HO scale (1:87.1)').scale, 'HO');
+  assert.equal(C.recommendedWeight('HO', ''), null);
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 3 }).status, 'light');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 4.2 }).status, 'ok');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6, carWeight: 5 }).status, 'heavy');
+  assert.equal(C.weightCheck({ scale: 'HO', carLength: 6 }).status, 'noweight');
+  assert.equal(C.weightCheck({ scale: 'HO' }).status, 'nolength');
+  assert.equal(C.weightCheck({ scale: 'G', carLength: 6 }).status, 'noscale');
+  const r = C.customReport([{ id: 'x', name: 'Box', scale: 'HO', carLength: 6, carWeight: 3 }], ['carLength', 'recommendedWeight', 'weightDiff'], {});
+  assert.deepEqual(r.rows[0].cells, [6, 4, -1]);
+  assert.deepEqual(r.totals, {});
+});

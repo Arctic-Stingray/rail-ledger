@@ -22,6 +22,7 @@
     ['condition', 'Condition'], ['quantity', 'Quantity'], ['purchaseDate', 'Purchase date'],
     ['purchasePrice', 'Purchase price'], ['currentValue', 'Current value'], ['replacementValue', 'Replacement value'],
     ['vendor', 'Vendor'], ['location', 'Location'], ['dccSound', 'DCC / sound'], ['dccAddress', 'DCC address'], ['decoder', 'Decoder brand'], ['decoderType', 'Decoder type'], ['decoderVersion', 'Decoder version'],
+    ['carLength', 'Car length (in)'], ['carWeight', 'Car weight (oz)'],
     ['cvs', 'CVs'], ['serviceIntervalMonths', 'Service interval (months)'], ['lastServiced', 'Last serviced'], ['notes', 'Notes']
   ];
   const PREORDER_COLUMNS = [
@@ -33,7 +34,7 @@
     ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'], ['scale', 'Scale'],
     ['price', 'Price'], ['vendor', 'Vendor'], ['url', 'Website link'], ['priority', 'Priority'], ['notes', 'Notes']
   ];
-  const NUMERIC = new Set(['quantity', 'purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'cost', 'deposit', 'price']);
+  const NUMERIC = new Set(['quantity', 'purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'cost', 'deposit', 'price', 'carLength', 'carWeight']);
 
   function uid() {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
@@ -194,6 +195,47 @@
   }
   function todayStr(now) { const d = now ? new Date(now) : new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
+  /* ---------- car weight (v3.13): NMRA RP-20.1 Car Weight, revised 5/19/98 ---------- */
+  // Recommended weight in ounces = initial weight + per-inch weight × car BODY length in inches (not over couplers).
+  // RP-20.1 gives no tolerance and covers only these scales (no Z, OO, G or On30).
+  const NMRA_WEIGHT = {
+    source: 'NMRA RP-20.1 Car Weight (5/19/98)',
+    url: 'https://nmra.com/sites/default/files/standards/sandrp/General/RP/rp-20.1.pdf',
+    scales: [
+      { scale: 'O', initial: 5, perInch: 1 }, { scale: 'On3', initial: 1.5, perInch: 0.75 },
+      { scale: 'S', initial: 2, perInch: 0.5 }, { scale: 'Sn3', initial: 1, perInch: 0.5 },
+      { scale: 'HO', initial: 1, perInch: 0.5 }, { scale: 'HOn3', initial: 0.75, perInch: 0.375 },
+      { scale: 'TT', initial: 0.75, perInch: 0.375 }, { scale: 'N', initial: 0.5, perInch: 0.15 }
+    ]
+  };
+  const OZ_TO_G = 28.349523125;
+  function nmraWeightRow(scale) { // "HO", "HO 1:87", "0n3" → table row; On30, OO, Z, G → null
+    const n = String(scale || '').toUpperCase().replace(/\(?1:\d+(\.\d+)?\)?/g, '').replace(/SCALE/g, '').replace(/\s+/g, '').replace(/^0/, 'O');
+    if (!n) return null;
+    const rows = NMRA_WEIGHT.scales.slice().sort((a, b) => b.scale.length - a.scale.length);
+    for (const r of rows) {
+      const k = r.scale.toUpperCase();
+      if (n === k || (n.startsWith(k) && !/[A-Z0-9]/.test(n[k.length]))) return r;
+    }
+    return null;
+  }
+  function recommendedWeight(scale, lengthIn) { // ounces, rounded to 0.01, or null
+    const r = nmraWeightRow(scale), len = num(lengthIn);
+    if (!r || !(len > 0)) return null;
+    return Math.round((r.initial + r.perInch * len) * 100) / 100;
+  }
+  // { status: 'noscale'|'nolength'|'noweight'|'ok'|'light'|'heavy', recommended, diff, row }. "ok" = within ±0.25 oz (the app's allowance; RP-20.1 sets none).
+  function weightCheck(item) {
+    const row = nmraWeightRow(item && item.scale), len = num(item && item.carLength);
+    if (!row) return { status: 'noscale', recommended: null, diff: null, row: null };
+    if (!(len > 0)) return { status: 'nolength', recommended: null, diff: null, row };
+    const recommended = recommendedWeight(item.scale, len);
+    const w = item.carWeight === '' || item.carWeight == null ? null : num(item.carWeight);
+    if (w == null || !(w > 0)) return { status: 'noweight', recommended, diff: null, row };
+    const diff = Math.round((w - recommended) * 100) / 100;
+    return { status: Math.abs(diff) <= 0.25 ? 'ok' : diff < 0 ? 'light' : 'heavy', recommended, diff, row };
+  }
+
   /* ---------- maintenance ---------- */
   // v3.12 service checklist. loco: only for locomotives / multiple units; car: only for cars. Keys are stored on each service entry, so never rename a key.
   const SERVICE_TASKS = [
@@ -211,7 +253,7 @@
     { key: 'wiring', group: 'Electrical', label: 'Check wiring & connections', loco: true, tip: 'No loose, pinched or broken wires inside the shell.' },
     { key: 'lights', group: 'Electrical', label: 'Check lights', tip: 'Headlights, marker lights or interior lights all work.' },
     { key: 'dcc', group: 'Electrical', label: 'Test DCC & sound', loco: true, tip: 'Address answers, horn, bell and sound functions work.' },
-    { key: 'weight', group: 'General', label: 'Check car weight', car: true, tip: 'NMRA suggests about 1 oz plus 0.5 oz per inch of car length in HO. Light cars derail more.' },
+    { key: 'weight', group: 'General', label: 'Check car weight', car: true, tip: 'Weigh it and enter the weight under Edit ▸ Car weight to compare with the NMRA recommendation. Light cars derail more.' },
     { key: 'body', group: 'General', label: 'Inspect body & details', tip: 'Look for loose handrails, broken details or a loose shell.' },
     { key: 'testrun', group: 'General', label: 'Test run', tip: 'Run it both directions, slow and fast, through turnouts and curves.' }
   ];
@@ -496,10 +538,13 @@
   /* ---------- Custom report (v3.9): pick any model columns ---------- */
   const MONEY_KEYS = new Set(['purchasePrice', 'currentValue', 'replacementValue', 'totalPaid', 'totalValue', 'totalReplacement']);
   const CUSTOM_COLUMNS = ITEM_COLUMNS.map(([key, label]) => [key, label]).concat([
-    ['totalPaid', 'Total paid (price × qty)'], ['totalValue', 'Total current value (× qty)'], ['totalReplacement', 'Total replacement (× qty)'], ['nextService', 'Next service due']
+    ['totalPaid', 'Total paid (price × qty)'], ['totalValue', 'Total current value (× qty)'], ['totalReplacement', 'Total replacement (× qty)'], ['nextService', 'Next service due'],
+    ['recommendedWeight', 'NMRA recommended weight (oz)'], ['weightDiff', 'Weight vs NMRA (oz)']
   ]);
+  const NUMBER_KEYS = new Set(['quantity', 'serviceIntervalMonths', 'carLength', 'carWeight', 'recommendedWeight', 'weightDiff']);
+  const NO_TOTAL = new Set(['serviceIntervalMonths', 'carLength', 'carWeight', 'recommendedWeight', 'weightDiff']);
   const CUSTOM_DEFAULT = ['name', 'manufacturer', 'productCode', 'railroad', 'roadNumber', 'quantity', 'purchasePrice', 'location'];
-  function columnKind(key) { return MONEY_KEYS.has(key) ? 'money' : (key === 'quantity' || key === 'serviceIntervalMonths') ? 'number' : 'text'; }
+  function columnKind(key) { return MONEY_KEYS.has(key) ? 'money' : NUMBER_KEYS.has(key) ? 'number' : 'text'; }
   function customValue(i, key, today) {
     const q = qty(i);
     switch (key) {
@@ -509,6 +554,8 @@
       case 'totalReplacement': return (num(i.replacementValue) || num(i.currentValue) || num(i.purchasePrice)) * q;
       case 'nextService': { const d = serviceDue(i, today); return d && d.due ? d.due : ''; }
       case 'cvs': return cvsToText(i.cvs).replace(/\n/g, '; ');
+      case 'recommendedWeight': { const w = weightCheck(i); return w.recommended == null ? '' : w.recommended; }
+      case 'weightDiff': { const w = weightCheck(i); return w.diff == null ? '' : w.diff; }
     }
     const v = i[key];
     if (columnKind(key) !== 'text') return v === '' || v == null ? '' : num(v);
@@ -531,7 +578,7 @@
       return c * dir || String(a.item.name || '').localeCompare(String(b.item.name || ''));
     });
     const totals = {};
-    for (const c of cols) if (c.kind !== 'text' && c.key !== 'serviceIntervalMonths') totals[c.key] = rows.reduce((sum, r) => sum + (typeof r.cells[cols.indexOf(c)] === 'number' ? r.cells[cols.indexOf(c)] : 0), 0);
+    for (const c of cols) if (c.kind !== 'text' && !NO_TOTAL.has(c.key)) totals[c.key] = rows.reduce((sum, r) => sum + (typeof r.cells[cols.indexOf(c)] === 'number' ? r.cells[cols.indexOf(c)] : 0), 0);
     return { cols, rows: rows.map(r => ({ item: r.item, cells: r.cells })), totals, sort: sk, dir: dir < 0 ? 'desc' : 'asc' };
   }
   function customReportCSV(rep) {
@@ -597,7 +644,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

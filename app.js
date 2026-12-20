@@ -445,6 +445,18 @@
     hydratePhotos(box);
   }
 
+  /* car weight (v3.13) */
+  function fmtOz(oz) { return (Math.round(oz * 100) / 100) + ' oz (' + Math.round(oz * C.OZ_TO_G) + ' g)'; }
+  function weightHtml(i) {
+    const w = C.weightCheck(i || {});
+    if (w.status === 'noscale') return '<span class="muted">Recommended weight: set the scale to ' + C.NMRA_WEIGHT.scales.map(r => r.scale).join(', ') + ' to see it.</span>';
+    if (w.status === 'nolength') return '<span class="muted">Recommended weight: enter the car body length.</span>';
+    const rec = 'NMRA recommended weight: <b>' + fmtOz(w.recommended) + '</b> <span class="muted">(' + esc(w.row.scale) + ': ' + w.row.initial + ' oz + ' + w.row.perInch + ' oz per inch)</span>';
+    if (w.status === 'noweight') return rec;
+    const d = Math.abs(w.diff);
+    return rec + '<br>' + (w.status === 'ok' ? '<span class="tag ok">Weight OK</span>' : w.status === 'light' ? '<span class="tag warn">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag warn">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
+  }
+
   /* service checklist (v3.12) */
   function serviceWorkHtml(m) {
     const tasks = (m.tasks || []).map(k => esc(C.serviceTaskLabel(k)));
@@ -463,7 +475,7 @@
     const boxes = groups.map(g => '<div class="svgroup"><div class="svgh">' + esc(g.name) + '</div><ul class="checklist svlist">' + g.tasks.map(t =>
       '<li><label><input type="checkbox" name="task" value="' + esc(t.key) + '"><span><b>' + esc(t.label) + '</b><span class="svtip">' + esc(t.tip) + '</span></span></label></li>').join('') + '</ul></div>').join('');
     return '<form data-form="service" data-id="' + esc(i.id) + '" data-from="' + esc(from) + '" class="svform">' +
-      '<p class="muted" style="margin:0 0 8px">Tick what you did. Each tick is saved with the date, so you can see when every job was last done.</p>' + boxes +
+      (from === 'service' && C.CAR_TYPES.includes(i.type) ? '<p class="hint" style="margin:0 0 8px">' + weightHtml(i) + '</p>' : '') + '<p class="muted" style="margin:0 0 8px">Tick what you did. Each tick is saved with the date, so you can see when every job was last done.</p>' + boxes +
       '<div class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Notes (optional)</label><input id="sv_note" name="note" placeholder="Anything else, e.g. replaced coupler spring"></div><div><button class="btn primary" type="submit">Save service entry</button></div></div></form>';
   }
   function logServiceDialog(i) {
@@ -482,6 +494,7 @@
       '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Power', esc(i.power)) + kv('Locomotive type', esc(i.locoType)) + kv('Car class', esc(i.carClass)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product line', esc(i.productLine)) + kv('Product code', esc(i.productCode)) + kv('UPC / barcode', esc(i.upc)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Road number', esc(i.roadNumber)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
       kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Asset ID', esc(i.assetId)) + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
       ((i.dccSound || i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('DCC / sound', esc(i.dccSound)) + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
+      ((C.CAR_TYPES.includes(i.type) || i.carLength || i.carWeight) ? '<h3 class="section">Car weight</h3><dl class="kv">' + kv('Body length', i.carLength !== '' && i.carLength != null ? esc(i.carLength) + ' in' : '') + kv('Actual weight', i.carWeight !== '' && i.carWeight != null ? esc(fmtOz(C.num(i.carWeight))) : '') + '</dl><p>' + weightHtml(i) + '</p>' : '') +
       '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
       serviceLastDoneHtml(i) + '<h3 class="section">Log service</h3>' + serviceFormHtml(i, 'item') + '</div>';
@@ -502,6 +515,7 @@
       '<div id="duphint"></div>' +
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
+      '<fieldset data-show="car"' + (typeShows(v.type).car ? '' : ' hidden') + '><legend>Car weight (NMRA)</legend><div class="grid">' + fld('carLength', 'Car body length (inches)', v.carLength, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('carWeight', 'Actual weight (oz)', v.carWeight, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '<div class="wide" id="wtcalc">' + weightHtml(v) + '</div></div><p class="muted" style="margin:6px 0 0">Measure the car body end to end, not counting the couplers. The recommended weight fills in by itself from the scale and length.</p></fieldset>' +
       '<fieldset><legend>DCC</legend><div class="grid">' + pickFld('dccSound', 'DCC / sound', v.dccSound, 'dccSound') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
       '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
@@ -521,7 +535,8 @@
     for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'railroad', 'roadNumber', 'scale', 'era', 'livery', 'power', 'locoType', 'carClass', 'condition', 'purchaseDate', 'vendor', 'location', 'dccSound', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
     const sh = typeShows(rec.type); if (!sh.loco) { rec.power = ''; rec.locoType = ''; } if (!sh.car) rec.carClass = '';
     rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
-    for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths']) rec[k] = numOrBlank(f[k]);
+    for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'carLength', 'carWeight']) rec[k] = numOrBlank(f[k]);
+    if (!sh.car) { rec.carLength = ''; rec.carWeight = ''; }
     rec.cvs = C.parseCVs(f.cvsText);
     // removed photos: clean up; kept/added photos persist
     const keep = new Set(ui.draft.photos.map(p => p.id));
@@ -739,6 +754,7 @@
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
       '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
+      '<h3 class="section">Car weight table (NMRA)</h3><p class="muted">Recommended weight = starting weight + weight per inch of car body length. Source: ' + linkTag(C.NMRA_WEIGHT.url, C.NMRA_WEIGHT.source) + '. "Weight OK" means within 0.25 oz, which is the app\'s own allowance: the NMRA gives no tolerance.</p><div class="tablewrap"><table><tr><th>Scale</th><th class="num">Starting weight</th><th class="num">Plus per inch</th><th class="num">Example: 6 in car</th></tr>' + C.NMRA_WEIGHT.scales.map(r => '<tr><td>' + esc(r.scale) + '</td><td class="num">' + r.initial + ' oz</td><td class="num">' + r.perInch + ' oz</td><td class="num">' + C.recommendedWeight(r.scale, 6) + ' oz</td></tr>').join('') + '</table></div>' +
       '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b> <button class="btn small" data-action="check-update">Check for updates</button></p><p class="muted">The app checks for a new version every minute while it is open, and when you tap Sync.</p>' +
       '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
   }
@@ -1112,6 +1128,7 @@
     if (e.target.matches && e.target.matches('[data-lblq]')) { ui.labels.q = e.target.value; renderLabelList(); return; }
     if (e.target.id === 'pickfilter') { manageList(e.target.dataset.list, e.target.value); return; }
     const form = e.target.closest && e.target.closest('form[data-form]');
+    if (form && form.dataset.form === 'item' && ['carLength', 'carWeight', 'scale'].includes(e.target.name)) { const f = formValues(form), box = $('#wtcalc', form); if (box) box.innerHTML = weightHtml(f); }
     if (form && (e.target.name === 'productCode' || e.target.name === 'manufacturer') && ['item', 'preorder', 'wish'].includes(form.dataset.form)) {
       const f = formValues(form), dups = C.findDuplicates(data.items, f, form.dataset.form === 'item' ? form.dataset.id : null);
       $('#duphint').innerHTML = dups.length ? '<div class="hint">⚠️ You already own ' + dups.map(d => '“' + esc(d.name) + '”' + (C.qty(d) > 1 ? ' (×' + C.qty(d) + ')' : '')).join(', ') + ' with this product code.</div>' : '';
