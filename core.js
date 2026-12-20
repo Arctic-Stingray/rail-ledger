@@ -5,7 +5,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const TABLES = ['items', 'preorders', 'wishlist', 'lists'];
+  const TABLES = ['items', 'preorders', 'wishlist', 'lists', 'trains']; // trains (v3.19): { id, name, notes, cars: [item ids in order] }
   const RECORD_TABLES = ['items', 'preorders', 'wishlist']; // 'lists' holds pick-list entries (Manufacturer, Railroad, Era)
   const TYPES = ['Locomotive', 'Passenger car', 'Freight car', 'Multiple unit', 'Caboose / Brake van', 'Accessory', 'Building', 'Track / Turnout', 'Controller / DCC', 'Decoder', 'Other'];
   const CONDITIONS = ['New (NIB)', 'Like New', 'Used', 'Needs Repair']; // 3.7: also an editable list (see PICK_LISTS)
@@ -41,7 +41,7 @@
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
-  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [], lists: [] }; }
+  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [], lists: [], trains: [] }; }
 
   /* ---------- merge (last-write-wins per record, with tombstones) ---------- */
   function mergeTable(a, b) {
@@ -244,6 +244,18 @@
     return Object.assign(base, { diff, status: w >= low - 1e-9 && w <= high + 1e-9 ? 'ok' : w < low ? 'light' : 'heavy' });
   }
 
+  /* ---------- automatic backups (v3.18) ---------- */
+  const BACKUP_RE = /^rail-ledger-backup-(\d{4}-\d{2}-\d{2})\.json$/;
+  function backupName(day) { return 'rail-ledger-backup-' + day + '.json'; }
+  // files: [{ id, name }] from the Backups folder. Returns { due, latest, remove: [ids beyond `keep`] }
+  function backupPlan(files, today, everyDays, keep) {
+    const dated = (files || []).map(f => { const m = String(f.name || '').match(BACKUP_RE); return m ? { id: f.id, day: m[1] } : null; }).filter(Boolean).sort((a, b) => b.day.localeCompare(a.day));
+    const latest = dated.length ? dated[0].day : '';
+    const due = !latest || daysBetween(latest, today) >= everyDays;
+    const keepN = due ? keep - 1 : keep; // a new one is about to be added
+    return { due, latest, remove: dated.slice(Math.max(0, keepN)).map(f => f.id) };
+  }
+
   /* ---------- install helper (v3.16) ---------- */
   // Works out which device and browser the page is open in, to show the right install steps.
   // device: 'ipad' | 'iphone' | 'mac' | 'other'; browser: 'safari' | 'chrome' | 'edge' | 'firefox' | 'other'
@@ -262,7 +274,50 @@
     try { const u = new URL(href); return u.origin + u.pathname.replace(/index\.html$/, ''); } catch (e) { return ''; }
   }
 
+  /* ---------- trains / consists (v3.19) ---------- */
+  const SCALE_RATIO = { O: 48, ON3: 48, S: 64, SN3: 64, HO: 87.1, HON3: 87.1, OO: 76.2, TT: 120, N: 160, Z: 220 };
+  function scaleRatio(scale) {
+    const n = String(scale || '').toUpperCase().replace(/\(?1:\d+(\.\d+)?\)?/g, '').replace(/SCALE/g, '').replace(/\s+/g, '').replace(/^0/, 'O');
+    return SCALE_RATIO[n] || null;
+  }
+  // train: { cars: [item ids] }. A deleted or missing model is skipped. Lengths in inches, weights in ounces.
+  function trainStats(train, items, tolPct) {
+    const byId = new Map(live(items).map(i => [i.id, i]));
+    const list = ((train && train.cars) || []).map(id => byId.get(id)).filter(Boolean);
+    let lengthIn = 0, weightOz = 0;
+    const out = { units: list.length, locos: 0, cars: 0, missingLength: [], missingWeight: [], light: [], heavy: [], gone: ((train && train.cars) || []).length - list.length };
+    for (const i of list) {
+      const loco = LOCO_TYPES.includes(i.type);
+      if (loco) out.locos++; else out.cars++;
+      const len = num(i.carLength), w = num(i.carWeight);
+      if (len > 0) lengthIn += len; else out.missingLength.push(i);
+      if (w > 0) weightOz += w; else out.missingWeight.push(i);
+      if (!loco) { const c = weightCheck(i, tolPct); if (c.status === 'light') out.light.push(i); else if (c.status === 'heavy') out.heavy.push(i); }
+    }
+    const ratio = list.length ? scaleRatio(list[0].scale) : null;
+    out.lengthIn = Math.round(lengthIn * 100) / 100;
+    out.lengthFt = Math.round(lengthIn / 12 * 100) / 100;
+    out.scaleFeet = ratio ? Math.round(lengthIn * ratio / 12) : null;
+    out.weightOz = Math.round(weightOz * 100) / 100;
+    out.weightLb = Math.round(weightOz / 16 * 100) / 100;
+    out.items = list;
+    return out;
+  }
+
   /* ---------- maintenance ---------- */
+  // v3.18: models whose service is overdue or due within `days` (only models with a service interval and a start date).
+  function serviceReminders(items, today, days) {
+    const late = [], soon = [];
+    for (const i of live(items)) {
+      const d = serviceDue(i, today);
+      if (!d || !d.due) continue;
+      if (d.daysUntil < 0) late.push({ item: i, due: d.due, days: d.daysUntil });
+      else if (d.daysUntil <= days) soon.push({ item: i, due: d.due, days: d.daysUntil });
+    }
+    const by = (a, b) => a.due.localeCompare(b.due) || String(a.item.name || '').localeCompare(String(b.item.name || ''));
+    return { late: late.sort(by), soon: soon.sort(by) };
+  }
+
   // v3.12 service checklist. loco: only for locomotives / multiple units; car: only for cars. Keys are stored on each service entry, so never rename a key.
   const SERVICE_TASKS = [
     { key: 'wheels', group: 'Wheels & trucks', label: 'Clean wheels', tip: 'Wipe the black gunk off the wheel treads with a cotton swab and track cleaner or isopropyl alcohol.' },
@@ -395,6 +450,27 @@
     return live(items).filter(i => i.id !== ignoreId &&
       (i.productCode || '').trim().toLowerCase() === code &&
       (!maker || !(i.manufacturer || '').trim() || (i.manufacturer || '').trim().toLowerCase() === maker));
+  }
+
+  // v3.18: groups of models that look like the same thing (same maker + product code, or same UPC).
+  // A group can be fine (two of the same car); the report just puts them side by side.
+  function duplicateGroups(items) {
+    const groups = new Map(), norm = v => String(v || '').trim().toLowerCase().replace(/[\s\-_.#]/g, '');
+    for (const i of live(items)) {
+      const code = norm(i.productCode), maker = norm(i.manufacturer), upc = normBarcode(i.upc);
+      const keys = [];
+      if (code) keys.push('c:' + maker + '|' + code);
+      if (upc && upc.length >= 8) keys.push('u:' + upc);
+      for (const k of keys) { if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+    }
+    const seen = new Set(), out = [];
+    for (const [k, list] of groups) {
+      if (list.length < 2) continue;
+      const sig = list.map(i => i.id).sort().join(',');
+      if (seen.has(sig)) continue; seen.add(sig);
+      out.push({ reason: k[0] === 'u' ? 'Same UPC / barcode' : 'Same maker and product code', items: list.slice().sort((a, b) => String(a.assetId || '').localeCompare(String(b.assetId || ''))) });
+    }
+    return out.sort((a, b) => String(a.items[0].name || '').localeCompare(String(b.items[0].name || '')));
   }
 
   /* ---------- CVs ---------- */
@@ -670,7 +746,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

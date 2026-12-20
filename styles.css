@@ -110,7 +110,7 @@ legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
 .moremenu { display: grid; gap: 10px; }
 .moremenu .btn { justify-content: flex-start; font-size: 1.05rem; padding: 14px 16px; }
 @media print {
-  #nav, #topbar .btn, .toolbar, .noprint, #syncchip { display: none !important; }
+  #nav, #topbar .btn, .toolbar, .noprint, .remind, #syncchip { display: none !important; }
   body { background: #fff; color: #000; } #content { padding: 0; max-width: none; }
   table { border: 1px solid #999; } th { background: #eee; color: #000; }
 }
@@ -230,3 +230,31 @@ label.inline input { width: auto; min-height: 0; }
 .installpanel .ico { width: 1.2em; height: 1.2em; vertical-align: -0.25em; color: var(--brand); }
 .kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: .9em; }
 .btn.big { font-size: 1.05rem; padding: 10px 18px; }
+
+/* v3.18 */
+.card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; position: relative; }
+.card .thumb { position: relative; }
+.card.lp-hold .thumb::after { content: '📷'; position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; font-size: 2rem; background: color-mix(in srgb, var(--brand) 35%, transparent); opacity: 0; animation: lpfill 3s linear forwards; }
+.card.lp-ready .thumb::after { opacity: 1; animation: none; background: color-mix(in srgb, var(--accent) 55%, transparent); content: '📷 Let go'; font-size: 1.1rem; font-weight: 700; color: #fff; }
+@keyframes lpfill { 0% { opacity: 0; } 15% { opacity: 0; } 100% { opacity: 1; } }
+.insph { width: 64px; } .insph img { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; display: block; }
+@media print { .instable tr { break-inside: avoid; } .insph img { width: 48px; height: 36px; } }
+
+/* trains (v3.19) */
+.trainlist { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.traincard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; }
+.traincard .t { font-weight: 700; font-size: 1.05rem; }
+.traincard:hover { border-color: var(--brand); }
+.trlist { list-style: none; counter-reset: tr; margin: 8px 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.trlist li { counter-increment: tr; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.trlist li:last-child { border-bottom: 0; }
+.trlist li::before { content: counter(tr); color: var(--muted); font-size: .8rem; width: 1.4em; text-align: right; flex: none; }
+.trlist .nm { flex: 1; min-width: 0; }
+.trlist .trbtns { display: flex; gap: 4px; flex: none; }
+.trstats { margin: 8px 0; }
+.trpick { max-height: 40vh; overflow: auto; list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.trpick li { border-bottom: 1px solid var(--line); } .trpick li:last-child { border-bottom: 0; }
+.rowbtn { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; color: var(--ink); }
+.rowbtn:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.rowbtn .plus { margin-left: auto; font-size: 1.3rem; color: var(--brand); }
+.ic { flex: none; }

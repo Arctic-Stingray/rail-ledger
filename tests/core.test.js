@@ -434,3 +434,50 @@ test('install helper: device and browser detection', () => {
   assert.deepEqual(C.detectDevice(ipadChrome, 5), { device: 'ipad', browser: 'chrome' });
   assert.equal(C.appUrl('https://arctic-stingray.github.io/rail-ledger/index.html?x=1#y'), 'https://arctic-stingray.github.io/rail-ledger/');
 });
+
+test('v3.18: duplicates, service reminders, backup plan', () => {
+  const items = [
+    { id: 'a', name: 'Hopper', manufacturer: 'Athearn', productCode: '7159', assetId: 'INV-00092' },
+    { id: 'b', name: 'Hopper copy', manufacturer: 'athearn', productCode: '7159 ', assetId: 'INV-00150' },
+    { id: 'c', name: 'Other', manufacturer: 'Atlas', productCode: '7159' },
+    { id: 'd', name: 'X', upc: '797534071599' }, { id: 'e', name: 'Y', upc: '797534071599' },
+    { id: 'f', name: 'Gone', manufacturer: 'Athearn', productCode: '7159', deleted: true }
+  ];
+  const g = C.duplicateGroups(items);
+  assert.equal(g.length, 2);
+  assert.deepEqual(g.find(x => x.reason.startsWith('Same maker')).items.map(i => i.id), ['a', 'b']);
+  assert.deepEqual(g.find(x => x.reason.startsWith('Same UPC')).items.map(i => i.id).sort(), ['d', 'e']);
+  const s = C.serviceReminders([
+    { id: '1', name: 'late', serviceIntervalMonths: 6, lastServiced: '2026-01-01' },
+    { id: '2', name: 'soon', serviceIntervalMonths: 12, lastServiced: '2025-12-25' },
+    { id: '3', name: 'later', serviceIntervalMonths: 12, lastServiced: '2026-11-01' },
+    { id: '4', name: 'no plan' }
+  ], '2026-12-20', 7);
+  assert.deepEqual(s.late.map(x => x.item.id), ['1']);
+  assert.deepEqual(s.soon.map(x => x.item.id), ['2']);
+  const files = ['2026-12-01', '2026-12-08', '2026-11-24', '2026-11-17'].map((d, i) => ({ id: 'f' + i, name: C.backupName(d) })).concat([{ id: 'zz', name: 'notes.txt' }]);
+  let p = C.backupPlan(files, '2026-12-14', 7, 3);
+  assert.equal(p.due, false); assert.equal(p.latest, '2026-12-08'); assert.deepEqual(p.remove, ['f3']);
+  p = C.backupPlan(files, '2026-12-15', 7, 3);
+  assert.equal(p.due, true); assert.deepEqual(p.remove.sort(), ['f2', 'f3']);
+  assert.equal(C.backupPlan([], '2026-12-15', 7, 8).due, true);
+});
+
+test('v3.19: train stats', () => {
+  const items = [
+    { id: 'L', type: 'Locomotive', scale: 'HO', carLength: 8, carWeight: 12 },
+    { id: 'A', type: 'Freight car', scale: 'HO', carLength: 6, carWeight: 4 },
+    { id: 'B', type: 'Freight car', scale: 'HO', carLength: 6, carWeight: 3 },
+    { id: 'C', type: 'Freight car', scale: 'HO' },
+    { id: 'D', type: 'Freight car', scale: 'HO', carLength: 5, deleted: true }
+  ];
+  const s = C.trainStats({ cars: ['L', 'A', 'B', 'C', 'D', 'zzz'] }, items, 2);
+  assert.equal(s.units, 4); assert.equal(s.locos, 1); assert.equal(s.cars, 3); assert.equal(s.gone, 2);
+  assert.equal(s.lengthIn, 20); assert.equal(s.lengthFt, 1.67); assert.equal(s.scaleFeet, 145);
+  assert.equal(s.weightOz, 19); assert.equal(s.weightLb, 1.19);
+  assert.deepEqual(s.missingLength.map(i => i.id), ['C']);
+  assert.deepEqual(s.light.map(i => i.id), ['B']);
+  assert.equal(C.scaleRatio('N'), 160); assert.equal(C.scaleRatio('G'), null);
+  const m = C.mergeData({ items: [], trains: [{ id: 't', name: 'x', updatedAt: 2 }] }, { items: [] });
+  assert.equal(m.trains.length, 1);
+});
