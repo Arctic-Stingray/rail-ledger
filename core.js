@@ -5,7 +5,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const TABLES = ['items', 'preorders', 'wishlist', 'lists', 'trains']; // trains (v3.19): { id, name, notes, cars: [item ids in order] }
+  const TABLES = ['items', 'preorders', 'wishlist', 'lists', 'trains', 'parts', 'snapshots']; // trains (v3.19): { id, name, notes, cars: [item ids in order] }
   const RECORD_TABLES = ['items', 'preorders', 'wishlist']; // 'lists' holds pick-list entries (Manufacturer, Railroad, Era)
   const TYPES = ['Locomotive', 'Passenger car', 'Freight car', 'Multiple unit', 'Caboose / Brake van', 'Accessory', 'Building', 'Track / Turnout', 'Controller / DCC', 'Decoder', 'Other'];
   const CONDITIONS = ['New (NIB)', 'Like New', 'Used', 'Needs Repair']; // 3.7: also an editable list (see PICK_LISTS)
@@ -32,7 +32,7 @@
   ];
   const WISHLIST_COLUMNS = [
     ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'], ['scale', 'Scale'],
-    ['price', 'Price'], ['vendor', 'Vendor'], ['url', 'Website link'], ['priority', 'Priority'], ['notes', 'Notes']
+    ['railroad', 'Railroad / Railway'], ['era', 'Era'], ['price', 'Price'], ['vendor', 'Vendor'], ['url', 'Website link'], ['priority', 'Priority'], ['notes', 'Notes']
   ];
   const NUMERIC = new Set(['quantity', 'purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'cost', 'deposit', 'price', 'carLength', 'carWeight']);
 
@@ -41,7 +41,7 @@
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
-  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [], lists: [], trains: [] }; }
+  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [], lists: [], trains: [], parts: [], snapshots: [] }; }
 
   /* ---------- merge (last-write-wins per record, with tombstones) ---------- */
   function mergeTable(a, b) {
@@ -60,6 +60,8 @@
   function mergeData(local, remote) {
     const out = emptyData();
     for (const t of TABLES) out[t] = mergeTable(local && local[t], remote && remote[t]);
+    // v3.20: tables added by a newer version are merged too, so an older device never drops them.
+    for (const src of [local, remote]) for (const t of Object.keys(src || {})) if (!(t in out) && Array.isArray(src[t])) out[t] = mergeTable(local && local[t], remote && remote[t]);
     return out;
   }
 
@@ -67,12 +69,14 @@
     const cutoff = (now == null ? Date.now() : now) - olderThanMs;
     const out = emptyData();
     for (const t of TABLES) out[t] = t === 'lists' ? (data[t] || []).slice() : (data[t] || []).filter(r => !(r.deleted && (r.updatedAt || 0) < cutoff));
+    for (const t of Object.keys(data || {})) if (!(t in out) && Array.isArray(data[t])) out[t] = data[t].slice();
     return out;
   }
 
   function stableStringify(data) {
     const sorted = emptyData();
-    for (const t of TABLES) sorted[t] = [...(data[t] || [])].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    const extra = Object.keys(data || {}).filter(t => !(t in sorted) && Array.isArray(data[t])).sort();
+    for (const t of TABLES.concat(extra)) sorted[t] = [...(data[t] || [])].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     return JSON.stringify(sorted);
   }
 
@@ -303,6 +307,83 @@
     out.items = list;
     return out;
   }
+
+  /* ---------- v3.20: DCC addresses ---------- */
+  function normAddress(a) { const s = String(a == null ? '' : a).trim(); if (!s) return ''; return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s.toLowerCase(); }
+  // Every locomotive (and any model with an address). clash = another model uses the same address.
+  function dccReport(items) {
+    const rows = live(items).filter(i => LOCO_TYPES.includes(i.type) || normAddress(i.dccAddress)).map(i => ({ item: i, address: normAddress(i.dccAddress) }));
+    const count = new Map(); rows.forEach(r => { if (r.address) count.set(r.address, (count.get(r.address) || 0) + 1); });
+    rows.forEach(r => { r.clash = !!r.address && count.get(r.address) > 1; });
+    rows.sort((a, b) => (!a.address - !b.address) || (/^\d+$/.test(a.address) && /^\d+$/.test(b.address) ? a.address - b.address : a.address.localeCompare(b.address)) || String(a.item.name || '').localeCompare(String(b.item.name || '')));
+    const clashes = [...count.entries()].filter(([, n]) => n > 1).map(([a]) => a);
+    return { rows, clashes, noAddress: rows.filter(r => !r.address).length };
+  }
+  function addressUsers(items, address, ignoreId) { const a = normAddress(address); return a ? live(items).filter(i => i.id !== ignoreId && normAddress(i.dccAddress) === a) : []; }
+
+  /* ---------- v3.20: track test log (item.tests: [{ id, date, result: 'ok'|'problem', problems: [keys], where, note }]) ---------- */
+  const TEST_PROBLEMS = [['derail', 'Derailed'], ['stall', 'Stalled or hesitated'], ['uncouple', 'Uncoupled by itself'], ['noise', 'Noisy or grinding'], ['short', 'Short circuit'], ['bind', 'Wobbled or bound up'], ['lights', 'Lights or sound fault'], ['other', 'Other']];
+  function testProblemLabel(k) { const t = TEST_PROBLEMS.find(x => x[0] === k); return t ? t[1] : String(k); }
+  function lastTest(item) { return ((item && item.tests) || []).filter(t => isDate(t.date)).slice().sort((a, b) => b.date.localeCompare(a.date))[0] || null; }
+  function testLog(items) {
+    const all = [];
+    for (const i of live(items)) for (const t of i.tests || []) if (isDate(t.date)) all.push({ item: i, test: t });
+    all.sort((a, b) => b.test.date.localeCompare(a.test.date));
+    const problems = live(items).map(i => ({ item: i, test: lastTest(i) })).filter(x => x.test && x.test.result === 'problem').sort((a, b) => b.test.date.localeCompare(a.test.date));
+    return { all, problems };
+  }
+
+  /* ---------- v3.20: value over time ---------- */
+  function monthOf(d) { return String(d).slice(0, 7); }
+  function nextMonth(m) { let [y, mo] = m.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return y + '-' + String(mo).padStart(2, '0'); }
+  function collectionTotals(items) { const r = insuranceReport(items, 0); return { units: r.units, paid: Math.round(r.paid * 100) / 100, value: Math.round(r.value * 100) / 100, replacement: Math.round(r.replacement * 100) / 100 }; }
+  // snapshots table: one record per month, id 'YYYY-MM', with the totals recorded during that month.
+  function snapshotRecord(items, today) { return Object.assign({ id: monthOf(today) }, collectionTotals(items)); }
+  function snapshotChanged(prev, next) { return !prev || prev.deleted || ['units', 'paid', 'value', 'replacement'].some(k => num(prev[k]) !== num(next[k])); }
+  // Cumulative amount paid by month (from purchase dates) plus the recorded value per month.
+  function valueSeries(items, snapshots, today) {
+    const list = live(items), byMonth = new Map(); let undated = 0, undatedPaid = 0;
+    for (const i of list) { const p = num(i.purchasePrice) * qty(i); if (isDate(i.purchaseDate)) byMonth.set(monthOf(i.purchaseDate), (byMonth.get(monthOf(i.purchaseDate)) || 0) + p); else { undated++; undatedPaid += p; } }
+    const snaps = live(snapshots).filter(s => /^\d{4}-\d{2}$/.test(s.id)).sort((a, b) => a.id.localeCompare(b.id));
+    const months = [...byMonth.keys()].concat(snaps.map(s => s.id)).sort();
+    const end = monthOf(today); if (!months.length) return { points: [], undated, undatedPaid };
+    const points = []; let paid = 0, m = months[0];
+    const snapMap = new Map(snaps.map(s => [s.id, s]));
+    for (let guard = 0; m <= end && guard < 1200; guard++, m = nextMonth(m)) {
+      paid += byMonth.get(m) || 0;
+      const s = snapMap.get(m);
+      points.push({ month: m, paid: Math.round(paid * 100) / 100, value: s ? num(s.value) : null });
+    }
+    return { points, undated, undatedPaid };
+  }
+
+  /* ---------- v3.20: what's missing for a railroad and era ---------- */
+  const ROSTER_KINDS = [
+    ['Road locomotive', 'Locomotive', i => LOCO_TYPES.includes(i.type) && !/switch|sw\d|nw\d|0-6-0|0-8-0/i.test(hay(i))],
+    ['Switcher', 'Locomotive', i => LOCO_TYPES.includes(i.type) && /switch|sw\d|nw\d|0-6-0|0-8-0/i.test(hay(i))],
+    ['Boxcar', 'Freight car', i => /box ?car|\bbox\b/i.test(hay(i))],
+    ['Open hopper', 'Freight car', i => /hopper/i.test(hay(i)) && !/covered/i.test(hay(i))],
+    ['Covered hopper', 'Freight car', i => /covered hopper|cov(ered)? hop|grain hopper|centerflow|airslide/i.test(hay(i))],
+    ['Gondola', 'Freight car', i => /gondola|\bgon\b/i.test(hay(i))],
+    ['Flatcar', 'Freight car', i => /flat ?car|bulkhead|centerbeam|\bflat\b/i.test(hay(i))],
+    ['Tank car', 'Freight car', i => /tank/i.test(hay(i))],
+    ['Refrigerator car (reefer)', 'Freight car', i => /reefer|refrigerator/i.test(hay(i))],
+    ['Stock car', 'Freight car', i => /stock ?car|livestock/i.test(hay(i))],
+    ['Auto rack / intermodal', 'Freight car', i => /auto ?rack|autorack|intermodal|well ?car|trailer|piggyback|container/i.test(hay(i))],
+    ['Caboose', 'Caboose / Brake van', i => i.type === 'Caboose / Brake van' || /caboose|brake van/i.test(hay(i))],
+    ['Passenger car', 'Passenger car', i => i.type === 'Passenger car' || /coach|passenger|sleeper|diner|baggage|observation|pullman/i.test(hay(i))]
+  ];
+  function hay(i) { return [i.carClass, i.locoType, i.name, i.type].join(' '); }
+  const sameTxt = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  function rosterGaps(items, wishlist, railroad, era) {
+    const pick = r => (!railroad || sameTxt(r.railroad, railroad)) && (!era || sameTxt(r.era, era));
+    const own = live(items).filter(pick), wish = live(wishlist).filter(pick);
+    return ROSTER_KINDS.map(([kind, type, test]) => ({ kind, type, owned: own.filter(test), wished: wish.filter(test) }));
+  }
+
+  /* ---------- v3.20: spare parts ---------- */
+  const PART_CATEGORIES = ['Couplers', 'Wheelsets', 'Trucks', 'Decoders', 'Speakers', 'Lubricants', 'Cleaning supplies', 'Traction tires', 'Light bulbs / LEDs', 'Weights', 'Detail parts', 'Tools', 'Track parts', 'Other'];
+  function lowStock(parts) { return live(parts).filter(p => num(p.minQty) > 0 && num(p.qty) <= num(p.minQty)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))); }
 
   /* ---------- maintenance ---------- */
   // v3.18: models whose service is overdue or due within `days` (only models with a service interval and a start date).
@@ -746,7 +827,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

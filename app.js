@@ -20,8 +20,12 @@
   let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
 
-  function normalizeData(d) { const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : []; return out; }
-  function persistLocal() { data = C.withAssetIds(data); try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
+  function normalizeData(d) {
+    const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : [];
+    for (const t of Object.keys(d || {})) if (!(t in out) && Array.isArray(d[t])) out[t] = d[t].filter(r => r && r.id); // tables from a newer version
+    return out;
+  }
+  function persistLocal() { data = C.withAssetIds(data); try { updateSnapshot(); } catch (e) { /* ignore */ } try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
   function saveSettings() { try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   function money(n) { return settings.currency + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
@@ -491,6 +495,23 @@
     return rec + range + '<br>' + (w.status === 'ok' ? '<span class="tag wtok">✓ ' + act + ' oz is within range</span>' : w.status === 'light' ? '<span class="tag wtbad">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag wtbad">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
   }
 
+  function addrHint(addr, id) { const u = C.addressUsers(data.items, addr, id); return u.length ? '<span class="tag wtbad">⚠️ Address ' + esc(String(addr).trim()) + ' is already used by ' + esc(u.map(x => x.name).join(', ')) + '</span>' : ''; }
+
+  /* track test log (v3.20) */
+  function testsHtml(i) {
+    const list = (i.tests || []).filter(t => C.isDate(t.date)).slice().sort((a, b) => b.date.localeCompare(a.date));
+    const rows = list.slice(0, 6).map(t => '<tr><td>' + esc(t.date) + '</td><td>' + (t.result === 'problem' ? ((t.problems || []).map(k => '<span class="tag wtbad">' + esc(C.testProblemLabel(k)) + '</span>').join(' ') || '<span class="tag wtbad">Problem</span>') : '<span class="tag wtok">✓ Ran well</span>') + '<div class="muted">' + esc([t.where, t.note].filter(Boolean).join(' · ')) + '</div></td><td class="num"><button class="btn small danger" data-action="del-test" data-id="' + esc(i.id) + '" data-tid="' + esc(t.id) + '" aria-label="Delete test">✕</button></td></tr>').join('');
+    return '<h3 class="section">Track tests</h3>' + (rows ? '<div class="tablewrap"><table><tr><th>Date</th><th>Result</th><th></th></tr>' + rows + '</table></div>' + (list.length > 6 ? '<p class="muted">' + (list.length - 6) + ' older runs in Reports ▸ Track tests.</p>' : '') : '<p class="muted">No test runs yet.</p>') +
+      '<p><button class="btn" data-action="log-test" data-id="' + esc(i.id) + '">🛤 Log test run</button></p>';
+  }
+  function logTestDialog(i) {
+    formDialog('Test run: ' + (i.name || 'model'), 'test', i.id,
+      '<div class="grid">' + fld('date', 'Date', today(), { type: 'date', required: true }) + fld('where', 'Where (layout, club, test track)', '') + '</div>' +
+      '<div class="row" style="margin:12px 0"><label class="inline"><input type="radio" name="result" value="ok" checked> ✓ Ran well</label><label class="inline"><input type="radio" name="result" value="problem"> ⚠️ Had a problem</label></div>' +
+      '<div id="testprobs" hidden><p style="margin:0 0 6px"><b>What happened?</b></p><ul class="checklist">' + C.TEST_PROBLEMS.map(([k, l]) => '<li><label><input type="checkbox" name="problem" value="' + k + '"><span>' + esc(l) + '</span></label></li>').join('') + '</ul></div>' +
+      '<div class="grid" style="margin-top:10px">' + fld('note', 'Notes (where on the layout, what you tried)', '', { textarea: true, rows: 2, wide: true }) + '</div>');
+  }
+
   /* service checklist (v3.12) */
   function serviceWorkHtml(m) {
     const tasks = (m.tasks || []).map(k => esc(C.serviceTaskLabel(k)));
@@ -527,11 +548,11 @@
       ((i.photos || []).length ? '<div class="photos">' + i.photos.map(p => '<div class="ph" data-action="photo-view" data-pid="' + esc(p.id) + '" data-drive="' + esc(p.driveId || '') + '">' + photoImg(p) + '</div>').join('') + '</div>' : '') +
       '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Power', esc(i.power)) + kv('Locomotive type', esc(i.locoType)) + kv('Car class', esc(i.carClass)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product line', esc(i.productLine)) + kv('Product code', esc(i.productCode)) + kv('UPC / barcode', esc(i.upc)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Road number', esc(i.roadNumber)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
       kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Asset ID', esc(i.assetId)) + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
-      ((i.dccSound || i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('DCC / sound', esc(i.dccSound)) + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
+      ((i.dccSound || i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('DCC / sound', esc(i.dccSound)) + kv('Address', esc(i.dccAddress) + (C.addressUsers(data.items, i.dccAddress, i.id).length ? ' <span class="tag wtbad">also used by ' + esc(C.addressUsers(data.items, i.dccAddress, i.id).map(x => x.name).join(', ')) + '</span>' : '')) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
       ((C.CAR_TYPES.includes(i.type) || i.carLength || i.carWeight) ? '<h3 class="section">Length and weight</h3><dl class="kv">' + kv('Body length', i.carLength !== '' && i.carLength != null ? esc(i.carLength) + ' in' : '') + kv('Actual weight', i.carWeight !== '' && i.carWeight != null ? esc(fmtOz(C.num(i.carWeight))) : '') + '</dl><p>' + weightHtml(i) + '</p>' : '') +
       '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
-      serviceLastDoneHtml(i) + '<h3 class="section">Log service</h3>' + serviceFormHtml(i, 'item') + '</div>';
+      testsHtml(i) + serviceLastDoneHtml(i) + '<h3 class="section">Log service</h3>' + serviceFormHtml(i, 'item') + '</div>';
     dlg.innerHTML = '<div class="dlg-head"><h2>' + esc(i.name) + '</h2><button type="button" class="btn small" data-action="close-dlg" aria-label="Close">✕</button></div>' + body +
       '<div class="dlg-foot"><button class="btn danger" data-action="delete-item" data-id="' + esc(i.id) + '">Delete</button><span class="spacer"></span><button class="btn" data-action="quick-photo" data-id="' + esc(i.id) + '">📷 Photo</button><button class="btn" data-action="label-item" data-id="' + esc(i.id) + '">🏷️ Label</button><button class="btn" data-action="clone-item" data-id="' + esc(i.id) + '">Clone</button><button class="btn primary" data-action="edit-item" data-id="' + esc(i.id) + '">Edit</button></div>';
     if (!dlg.open) dlg.showModal();
@@ -550,7 +571,7 @@
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
       '<fieldset data-show="rolling"' + (typeShows(v.type).rolling ? '' : ' hidden') + '><legend>Length and weight</legend><div class="grid">' + fld('carLength', 'Body length (inches)', v.carLength, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('carWeight', 'Actual weight (oz)', v.carWeight, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '<div class="wide" id="wtcalc">' + weightHtml(v) + '</div></div><p class="muted" style="margin:6px 0 0">Measure the body end to end, not counting the couplers. For cars, the NMRA recommended weight fills in by itself from the scale and length. The Trains page adds these up.</p></fieldset>' +
-      '<fieldset><legend>DCC</legend><div class="grid">' + pickFld('dccSound', 'DCC / sound', v.dccSound, 'dccSound') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
+      '<fieldset><legend>DCC</legend><div class="grid">' + pickFld('dccSound', 'DCC / sound', v.dccSound, 'dccSound') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + '<div class="wide" id="addrhint">' + addrHint(v.dccAddress, v.id) + '</div>' + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
       '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -710,22 +731,69 @@
     const total = list.reduce((s, w) => s + C.num(w.price), 0);
     const rows = list.map(w => {
       const own = C.findDuplicates(data.items, w);
-      return '<tr><td><b>' + esc(w.name) + '</b>' + (own.length ? ' <span class="tag bad">you already own this</span>' : '') + '<div class="muted">' + esc([w.manufacturer, w.productCode, w.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(w.type) + '</td><td>' + esc(w.vendor) + (w.url ? '<div>' + linkTag(w.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + (w.price !== '' && w.price != null ? money(w.price) : '') + '</td><td>' + esc(w.priority || 'Medium') + '</td><td><div class="actions"><button class="btn small" data-action="wish-to-preorder" data-id="' + esc(w.id) + '">Pre-order</button><button class="btn small" data-action="edit-wish" data-id="' + esc(w.id) + '">Edit</button><button class="btn small danger" data-action="delete-wish" data-id="' + esc(w.id) + '" aria-label="Delete">✕</button></div></td></tr>';
+      return '<tr><td><b>' + esc(w.name) + '</b>' + (own.length ? ' <span class="tag bad">you already own this</span>' : '') + '<div class="muted">' + esc([w.manufacturer, w.productCode, w.scale, w.railroad, w.era].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(w.type) + '</td><td>' + esc(w.vendor) + (w.url ? '<div>' + linkTag(w.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + (w.price !== '' && w.price != null ? money(w.price) : '') + '</td><td>' + esc(w.priority || 'Medium') + '</td><td><div class="actions"><button class="btn small" data-action="wish-to-preorder" data-id="' + esc(w.id) + '">Pre-order</button><button class="btn small" data-action="edit-wish" data-id="' + esc(w.id) + '">Edit</button><button class="btn small danger" data-action="delete-wish" data-id="' + esc(w.id) + '" aria-label="Delete">✕</button></div></td></tr>';
     }).join('');
-    return '<div class="toolbar"><span class="muted">' + list.length + ' wanted · ' + money(total) + ' total</span><span class="spacer"></span><button class="btn primary" data-action="add-wish">＋ Add to wish list</button></div>' +
+    return '<div class="toolbar"><span class="muted">' + list.length + ' wanted · ' + money(total) + ' total</span><span class="spacer"></span><button class="btn' + (ui.gaps ? ' primary' : '') + '" data-action="gaps-toggle">🔍 What’s missing?</button><button class="btn primary" data-action="add-wish">＋ Add to wish list</button></div>' + (ui.gaps ? gapsHtml() : '') +
       (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Price</th><th>Priority</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">Nothing on your wish list yet.</div>');
   }
-  function editWish(id) {
-    const w = id ? find('wishlist', id) : null, v = w || {};
+  /* what's missing for a railroad and era (v3.20) */
+  function gapsHtml() {
+    const g = settings.gaps || {}, rrs = uniq(C.live(data.items).map(i => i.railroad)), eras = uniq(C.live(data.items).map(i => i.era).concat(C.listValues(data, 'era')));
+    const rr = g.railroad && rrs.some(x => x === g.railroad) ? g.railroad : (rrs[0] || ''), era = g.era || '';
+    const sel = (name, vals, v, blank) => '<select data-gaps="' + name + '"><option value="">' + esc(blank) + '</option>' + vals.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
+    const rows = C.rosterGaps(data.items, data.wishlist, rr, era).map(r => {
+      const own = r.owned.length, wish = r.wished.length;
+      return '<tr><td><b>' + esc(r.kind) + '</b></td><td>' + (own ? '<span class="tag wtok">✓ ' + own + '</span> <span class="muted">' + esc(r.owned.slice(0, 3).map(i => i.name).join(', ')) + (own > 3 ? '…' : '') + '</span>' : '<span class="tag wtbad">none yet</span>') + '</td><td>' + (wish ? '⭐ ' + wish : '') + '</td><td class="num">' + (!own && !wish ? '<button class="btn small" data-action="gap-add" data-kind="' + esc(r.kind) + '" data-type="' + esc(r.type) + '">＋ Wish list</button>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="gaps"><h3 class="section" style="margin-top:0">What’s missing?</h3><p class="muted">Pick your railroad and era. The list shows the usual kinds of equipment and which ones you have, so you can see the gaps. It goes by each model’s Car class, Locomotive type and name.</p>' +
+      '<div class="row">' + sel('railroad', rrs, rr, 'Any railroad') + sel('era', eras, era, 'Any era') + '</div>' +
+      '<div class="tablewrap" style="margin-top:8px"><table><tr><th>Kind</th><th>You own</th><th>Wish list</th><th></th></tr>' + rows + '</table></div></div>';
+  }
+  function editWish(id, prefill) {
+    const w = id ? find('wishlist', id) : null, v = w || prefill || {};
     formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + pickFld('era', 'Era', v.era, 'era') + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
   }
   function saveWish(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'railroad', 'era', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.price = numOrBlank(f.price);
     upsert('wishlist', rec); dlg.close(); render(); toast('Saved');
+  }
+
+  /* ---------------- spare parts (v3.20) ---------------- */
+  function partsBanner() {
+    const td = today(); if (settings.partsRemindHidden === td || ui.view === 'parts') return '';
+    const low = C.lowStock(data.parts); if (!low.length) return '';
+    return '<div class="remind" role="region" aria-label="Low spare parts"><div class="remind-h"><b>🧰 Running low on spare parts</b><span class="spacer"></span><button class="btn small" data-action="nav" data-view="parts">Open Parts</button><button class="btn small" data-action="parts-remind-hide">Hide until tomorrow</button></div><ul>' +
+      low.slice(0, 5).map(p => '<li><b>' + esc(p.name) + '</b> <span class="tag wtbad">' + C.num(p.qty) + ' left (alert at ' + C.num(p.minQty) + ')</span></li>').join('') + '</ul>' + (low.length > 5 ? '<p class="muted">…and ' + (low.length - 5) + ' more.</p>' : '') + '</div>';
+  }
+  function viewParts() {
+    const q = (ui.partsq || '').toLowerCase(), cat = ui.partscat || '';
+    const all = C.live(data.parts || []), low = new Set(C.lowStock(all).map(p => p.id));
+    const list = all.filter(p => (!cat || p.category === cat) && (!q || [p.name, p.category, p.manufacturer, p.partNumber, p.location, p.notes].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => (low.has(b.id) - low.has(a.id)) || String(a.category || '').localeCompare(String(b.category || '')) || String(a.name || '').localeCompare(String(b.name || '')));
+    const value = all.reduce((s, p) => s + C.num(p.price) * C.num(p.qty), 0);
+    return '<div class="toolbar"><input id="partsq" placeholder="Search parts…" value="' + esc(ui.partsq || '') + '" autocomplete="off"><select data-filter="partscat"><option value="">All categories</option>' + C.PART_CATEGORIES.map(c => '<option' + (c === cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select><span class="spacer"></span><button class="btn primary" data-action="add-part">＋ Add part</button></div>' +
+      '<p class="muted">' + all.length + ' part' + (all.length === 1 ? '' : 's') + (low.size ? ' · <span class="tag wtbad">' + low.size + ' low</span>' : '') + (value ? ' · ' + money(value) + ' on hand' : '') + '</p>' +
+      (list.length ? '<div class="tablewrap"><table><tr><th>Part</th><th>Category</th><th class="num">On hand</th><th class="num">Alert at</th><th>Location</th><th></th></tr>' + list.map(p => '<tr' + (low.has(p.id) ? ' class="lowrow"' : '') + '><td><b>' + esc(p.name) + '</b>' + (low.has(p.id) ? ' <span class="tag wtbad">Low: reorder</span>' : '') + '<div class="muted">' + esc([p.manufacturer, p.partNumber, p.vendor, p.price !== '' && p.price != null ? money(p.price) + ' each' : ''].filter(Boolean).join(' · ')) + '</div>' + (p.url ? linkTag(p.url, 'Store page ↗') : '') + '</td><td>' + esc(p.category) + '</td>' +
+        '<td class="num"><span class="qtybox"><button class="btn small" data-action="part-qty" data-id="' + esc(p.id) + '" data-d="-1" aria-label="Use one">−</button><b>' + C.num(p.qty) + '</b><button class="btn small" data-action="part-qty" data-id="' + esc(p.id) + '" data-d="1" aria-label="Add one">＋</button></span></td><td class="num">' + (C.num(p.minQty) || '') + '</td><td>' + esc(p.location) + '</td><td><div class="actions"><button class="btn small" data-action="edit-part" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-part" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div></td></tr>').join('') + '</table></div>'
+        : '<div class="empty"><p><b>' + (all.length ? 'No parts match.' : 'No spare parts yet.') + '</b></p>' + (all.length ? '' : '<p>Add couplers, wheelsets, decoders, lubricants and so on. Set “Alert when down to” and the app warns you when you are running low. Use − and ＋ as you use or buy parts.</p>') + '</div>');
+  }
+  function editPart(id) {
+    const p = id ? find('parts', id) : null, v = p || {};
+    formDialog(p ? 'Edit part' : 'Add spare part', 'part', p ? p.id : '', datalist('dl_loc', uniq(C.live(data.items).map(x => x.location).concat(C.live(data.parts || []).map(x => x.location)).concat(C.listValues(data, 'location')))) +
+      '<div class="grid">' + fld('name', 'Part name *', v.name, { required: true, wide: true, placeholder: '' }) + fld('category', 'Category', v.category, { options: C.PART_CATEGORIES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('partNumber', 'Part number', v.partNumber) +
+      fld('qty', 'On hand', v.qty == null ? 0 : v.qty, { type: 'number', min: 0, step: 1, inputmode: 'numeric' }) + fld('minQty', 'Alert when down to', v.minQty, { type: 'number', min: 0, step: 1, inputmode: 'numeric' }) + fld('location', 'Where it’s kept', v.location, { list: 'dl_loc' }) +
+      fld('price', 'Price each', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('url', 'Store link', v.url, { inputmode: 'url', wide: true }) + fld('notes', 'Notes (fits which models, size…)', v.notes, { textarea: true, rows: 2, wide: true }) + '</div>');
+  }
+  function savePart(form) {
+    const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('parts', id) : null;
+    const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
+    for (const k of ['name', 'category', 'manufacturer', 'partNumber', 'location', 'vendor', 'notes']) rec[k] = (f[k] || '').trim();
+    rec.qty = Math.max(0, Math.floor(C.num(f.qty))); rec.minQty = f.minQty === '' ? '' : Math.max(0, Math.floor(C.num(f.minQty))); rec.price = numOrBlank(f.price); rec.url = C.safeUrl(f.url);
+    upsert('parts', rec); dlg.close(); render(); toast('Saved');
   }
 
   /* ---------------- service ---------------- */
@@ -799,12 +867,78 @@
     upsert('trains', rec); dlg.close(); render(); toast('Train saved');
   }
 
+  /* ---------------- value over time (v3.20) ---------------- */
+  // A snapshot of the totals is kept for each month (synced), so the value line grows from now on.
+  function updateSnapshot() {
+    if (!data.snapshots) data.snapshots = [];
+    const next = C.snapshotRecord(data.items, today()), i = data.snapshots.findIndex(r => r.id === next.id), prev = i >= 0 ? data.snapshots[i] : null;
+    if (!C.snapshotChanged(prev, next)) return false;
+    next.updatedAt = Date.now(); if (i >= 0) data.snapshots[i] = next; else data.snapshots.push(next);
+    return true;
+  }
+  function fmtMonth(m) { const [y, mo] = m.split('-'); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mo - 1] + ' ' + y; }
+  function niceStep(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+  function valueChartHtml() {
+    const vs = C.valueSeries(data.items, data.snapshots, today()), pts = vs.points, tot = C.collectionTotals(data.items);
+    const head = '<h2>Value over time</h2><div class="stats"><div class="stat"><b>' + money(tot.paid) + '</b><span>Total paid</span></div><div class="stat"><b>' + money(tot.value) + '</b><span>Current value</span></div><div class="stat"><b>' + money(tot.replacement) + '</b><span>Replacement value</span></div></div>';
+    if (!pts.length) return head + '<div class="empty"><p>Add purchase dates and prices to your models to see this chart.</p></div>';
+    const W = 720, H = 300, L = 64, R = 92, T = 16, B = 34, pw = W - L - R, ph = H - T - B;
+    const raw = Math.max(1, ...pts.map(p => Math.max(p.paid, p.value || 0))), stepV = niceStep(raw / 4), maxV = Math.ceil(raw / stepV) * stepV, n = pts.length;
+    const x = i => L + (n === 1 ? pw / 2 : i * pw / (n - 1)), y = v => T + ph - v / maxV * ph;
+    const ticks = []; for (let v = 0; v <= maxV + 1e-9; v += stepV) ticks.push(v);
+    const grid = ticks.map(v => '<line class="vgrid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text class="vtick" x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + esc(money(v).replace(/\.00$/, '')) + '</text>').join('');
+    const step = Math.max(1, Math.ceil(n / 8));
+    const xt = pts.map((p, i) => (i % step === 0 || i === n - 1) ? '<text class="vtick" x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle">' + esc(fmtMonth(p.month)) + '</text>' : '').join('');
+    const paidPath = pts.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p.paid).toFixed(1)).join('');
+    const vp = pts.map((p, i) => [i, p.value]).filter(a => a[1] != null);
+    const valPath = vp.map((a, k) => (k ? 'L' : 'M') + x(a[0]).toFixed(1) + ',' + y(a[1]).toFixed(1)).join('');
+    const lastPaid = pts[n - 1].paid, lastVal = vp.length ? vp[vp.length - 1] : null;
+    let ly1 = y(lastPaid), ly2 = lastVal ? y(lastVal[1]) : 0; if (lastVal && Math.abs(ly1 - ly2) < 16) { if (ly1 <= ly2) ly1 -= 8, ly2 += 8; else ly1 += 8, ly2 -= 8; }
+    const svg = '<svg class="vchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Total paid and value over time">' + grid + xt +
+      '<line class="vaxis" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' +
+      '<path class="vline s1" d="' + paidPath + '"/>' + (valPath ? '<path class="vline s2" d="' + valPath + '"/>' : '') +
+      (n === 1 ? '<circle class="vdot s1" cx="' + x(0) + '" cy="' + y(lastPaid) + '" r="4"/>' : '') +
+      vp.map(a => '<circle class="vdot s2" cx="' + x(a[0]) + '" cy="' + y(a[1]) + '" r="4"/>').join('') +
+      '<text class="vlabel" x="' + (x(n - 1) + 8) + '" y="' + (ly1 + 4) + '">Paid</text>' + (lastVal ? '<text class="vlabel" x="' + (x(lastVal[0]) + 8) + '" y="' + (ly2 + 4) + '">Value</text>' : '') +
+      '<line class="vcross" x1="0" x2="0" y1="' + T + '" y2="' + y(0) + '" style="display:none"/>' +
+      pts.map((p, i) => '<rect class="vhit" x="' + (x(i) - pw / Math.max(1, n - 1) / 2) + '" y="' + T + '" width="' + (n === 1 ? pw : pw / (n - 1)) + '" height="' + ph + '" data-i="' + i + '"/>').join('') + '</svg>';
+    ui.valuePts = pts;
+    return head + '<div class="vlegend"><span><i class="sw s1"></i>Total paid (from purchase dates)</span><span><i class="sw s2"></i>Collection value (recorded monthly)</span></div>' +
+      '<div class="vwrap">' + svg + '<div class="vtip" hidden></div></div>' +
+      '<p class="muted">The paid line adds up each model’s price on its purchase date' + (vs.undated ? '. ' + vs.undated + ' model' + (vs.undated === 1 ? '' : 's') + ' without a purchase date (' + money(vs.undatedPaid) + ') are left out of the line' : '') + '. The value line starts this month: the app records your collection’s value once a month from now on, so it fills in over time.</p>' +
+      '<details><summary>Show as a table</summary><div class="tablewrap"><table><tr><th>Month</th><th class="num">Total paid</th><th class="num">Value</th></tr>' + pts.slice().reverse().map(p => '<tr><td>' + esc(fmtMonth(p.month)) + '</td><td class="num">' + money(p.paid) + '</td><td class="num">' + (p.value == null ? '<span class="muted">not recorded</span>' : money(p.value)) + '</td></tr>').join('') + '</table></div></details>';
+  }
+  function wireValueChart() {
+    const svg = $('.vchart'), tip = $('.vtip'), cross = svg && $('.vcross', svg); if (!svg) return;
+    const show = r => { const p = ui.valuePts[+r.dataset.i]; if (!p) return; const cx = +r.getAttribute('x') + +r.getAttribute('width') / 2;
+      cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.style.display = '';
+      tip.innerHTML = '<b>' + esc(fmtMonth(p.month)) + '</b><br><i class="sw s1"></i>Paid ' + esc(money(p.paid)) + '<br><i class="sw s2"></i>Value ' + (p.value == null ? 'not recorded' : esc(money(p.value)));
+      tip.hidden = false; const box = svg.getBoundingClientRect(), k = box.width / 720; tip.style.left = Math.min(box.width - 170, Math.max(0, cx * k + 10)) + 'px'; tip.style.top = '8px'; };
+    svg.addEventListener('pointermove', e => { const r = e.target.closest && e.target.closest('.vhit'); if (r) show(r); });
+    svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.style.display = 'none'; });
+  }
+
   /* ---------------- reports ---------------- */
   function viewReports() {
-    const tabs = [['insurance', 'Insurance valuation'], ['summary', 'Collection summary'], ['orders', 'Pre-orders'], ['dups', 'Possible duplicates'], ['custom', 'Custom report']];
+    const tabs = [['insurance', 'Insurance valuation'], ['summary', 'Collection summary'], ['orders', 'Pre-orders'], ['dups', 'Possible duplicates'], ['dcc', 'DCC addresses'], ['tests', 'Track tests'], ['value', 'Value over time'], ['custom', 'Custom report']];
     let body = '';
     if (ui.report === 'custom') {
       body = viewCustomReport();
+    } else if (ui.report === 'dcc') {
+      const r = C.dccReport(data.items);
+      body = '<h2>DCC addresses</h2><p class="muted">Every locomotive and its decoder address. Two locos on the same address will move together, so each should have its own (unless you run them as a consist on purpose).</p>' +
+        (r.clashes.length ? '<p><span class="tag wtbad">⚠️ ' + r.clashes.length + ' address' + (r.clashes.length === 1 ? ' is' : 'es are') + ' used more than once: ' + esc(r.clashes.join(', ')) + '</span></p>' : (r.rows.length ? '<p><span class="tag wtok">✓ No shared addresses</span></p>' : '')) +
+        (r.rows.length ? '<div class="tablewrap"><table><tr><th>Address</th><th>Locomotive</th><th>Road number</th><th>Decoder</th><th>DCC / sound</th></tr>' + r.rows.map(x => '<tr class="rowlink" tabindex="0" data-action="open-item" data-id="' + esc(x.item.id) + '"><td>' + (x.address ? '<b>' + esc(x.item.dccAddress) + '</b>' + (x.clash ? ' <span class="tag wtbad">shared</span>' : '') : '<span class="muted">not set</span>') + '</td><td><a href="#">' + esc(x.item.name) + '</a><div class="muted">' + esc([x.item.railroad, x.item.assetId].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(x.item.roadNumber) + '</td><td>' + esc([x.item.decoder, x.item.decoderType].filter(Boolean).join(' ')) + '</td><td>' + esc(x.item.dccSound) + '</td></tr>').join('') + '</table></div>' +
+          (r.noAddress ? '<p class="muted">' + r.noAddress + ' locomotive' + (r.noAddress === 1 ? ' has' : 's have') + ' no address yet. Tip: many people use the road number (or its last 2–4 digits).</p>' : '') : '<div class="empty">No locomotives yet.</div>');
+    } else if (ui.report === 'tests') {
+      const L = C.testLog(data.items);
+      const probs = t => t.result === 'problem' ? (t.problems || []).map(k => '<span class="tag wtbad">' + esc(C.testProblemLabel(k)) + '</span>').join(' ') || '<span class="tag wtbad">Problem</span>' : '<span class="tag wtok">✓ Ran well</span>';
+      body = '<h2>Track tests</h2><p class="muted">Log a test run from a model’s details (🛤 Log test run). Models whose most recent run had a problem are listed first.</p>' +
+        '<h3 class="section">Needs attention</h3>' + (L.problems.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Last run</th><th>Problem</th><th>Notes</th></tr>' + L.problems.map(x => '<tr class="rowlink" tabindex="0" data-action="open-item" data-id="' + esc(x.item.id) + '"><td><a href="#">' + esc(x.item.name) + '</a></td><td>' + esc(x.test.date) + '</td><td>' + probs(x.test) + '</td><td>' + esc([x.test.where, x.test.note].filter(Boolean).join(' · ')) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">Nothing. Every model’s latest run went well.</p>') +
+        '<h3 class="section">All test runs</h3>' + (L.all.length ? '<div class="tablewrap"><table><tr><th>Date</th><th>Model</th><th>Result</th><th>Where / notes</th></tr>' + L.all.slice(0, 200).map(x => '<tr class="rowlink" tabindex="0" data-action="open-item" data-id="' + esc(x.item.id) + '"><td>' + esc(x.test.date) + '</td><td><a href="#">' + esc(x.item.name) + '</a></td><td>' + probs(x.test) + '</td><td>' + esc([x.test.where, x.test.note].filter(Boolean).join(' · ')) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">No test runs logged yet.</p>');
+    } else if (ui.report === 'value') {
+      if (updateSnapshot()) { persistLocal(); scheduleSync(); }
+      body = valueChartHtml();
     } else if (ui.report === 'dups') {
       const g = C.duplicateGroups(data.items);
       body = '<h2>Possible duplicates</h2><p class="muted">Models with the same maker and product code, or the same UPC. Owning two of the same car is fine. If it is one model entered twice, open the extra one and Delete it, or keep one and set its Quantity to 2.</p>' +
@@ -1153,29 +1287,34 @@
   }
 
   /* ---------------- shell ---------------- */
-  const VIEWS = [['collection', '🚂', 'Collection'], ['shop', '🔎', 'Shop check'], ['preorders', '📦', 'Pre-orders'], ['wishlist', '⭐', 'Wish list'], ['service', '🔧', 'Service'], ['trains', '🚆', 'Trains'], ['reports', '📊', 'Reports'], ['labels', '🏷️', 'Labels'], ['settings', '⚙️', 'Settings']];
+  const VIEWS = [['collection', '🚂', 'Collection'], ['shop', '🔎', 'Shop check'], ['preorders', '📦', 'Pre-orders'], ['wishlist', '⭐', 'Wish list'], ['service', '🔧', 'Service'], ['trains', '🚆', 'Trains'], ['parts', '🧰', 'Parts'], ['reports', '📊', 'Reports'], ['labels', '🏷️', 'Labels'], ['settings', '⚙️', 'Settings']];
   function renderNav() {
     const openPO = C.preorderSummary(data.preorders, today()).count, overdue = serviceList().filter(x => x.d.overdue).length;
-    const badge = { preorders: openPO, service: overdue };
-    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48"><span>Rail Ledger<span class="ver">Version ' + esc(APP_VERSION) + '</span></span></div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + (PHONE_MORE.includes(v[0]) ? ' class="nav-extra"' : '') + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('') +
-      '<button data-action="nav-more" class="nav-more"' + (PHONE_MORE.includes(ui.view) ? ' aria-current="page"' : '') + '><span aria-hidden="true">☰</span><span>More</span></button>';
+    const badge = { preorders: openPO, service: overdue, parts: C.lowStock(data.parts).length };
+    $('#nav').innerHTML = '<div class="brand"><img src="icons/logo-96.png" alt="" width="48" height="48"><span>Rail Ledger<span class="ver">Version ' + esc(APP_VERSION) + '</span></span></div>' + VIEWS.map(v => '<button data-action="nav" data-view="' + v[0] + '"' + navCls(v[0]) + (ui.view === v[0] ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + v[1] + '</span><span>' + v[2] + '</span>' + (badge[v[0]] ? '<span class="badge">' + badge[v[0]] + '</span>' : '') + '</button>').join('') +
+      '<button data-action="nav-more" class="nav-more"' + (moreViews().includes(ui.view) ? ' aria-current="page"' : '') + '><span aria-hidden="true">☰</span><span>More</span></button>';
   }
   // v3.17: on phones the bottom bar has room for 4 tabs + More; these views move into the More menu there.
-  const PHONE_MORE = ['wishlist', 'trains', 'reports', 'labels', 'settings'];
+  // v3.20: iPad in portrait (bottom bar, 601-820 px wide) also gets a More tab for these.
+  const PHONE_MORE = ['wishlist', 'trains', 'parts', 'reports', 'labels', 'settings'];
+  const MD_MORE = ['trains', 'parts', 'labels', 'settings'];
+  function navCls(v) { const c = (PHONE_MORE.includes(v) ? ' nav-extra' : '') + (MD_MORE.includes(v) ? ' nav-extra-md' : ''); return c ? ' class="' + c.trim() + '"' : ''; }
+  function moreViews() { const w = window.innerWidth || 1024; return w <= 600 ? PHONE_MORE : w <= 820 ? MD_MORE : []; }
   function showMoreMenu() {
-    const items = VIEWS.filter(v => PHONE_MORE.includes(v[0]));
+    const mv = moreViews().length ? moreViews() : PHONE_MORE, items = VIEWS.filter(v => mv.includes(v[0]));
     openDialog('More', '<div class="dlg-body"><div class="moremenu">' + items.map(v => '<button class="btn' + (ui.view === v[0] ? ' primary' : '') + '" data-action="more-go" data-view="' + v[0] + '"><span aria-hidden="true">' + v[1] + '</span> ' + esc(v[2]) + '</button>').join('') + '</div></div>');
   }
   function render() {
     renderNav();
     const v = VIEWS.find(x => x[0] === ui.view) || VIEWS[0];
     $('#title').textContent = v[2];
-    const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings, shop: viewShop, labels: viewLabels, trains: viewTrains }[ui.view]();
-    $('#main').innerHTML = installBanner() + serviceBanner() + reminderBanner() + html;
+    const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings, shop: viewShop, labels: viewLabels, trains: viewTrains, parts: viewParts }[ui.view]();
+    $('#main').innerHTML = installBanner() + serviceBanner() + partsBanner() + reminderBanner() + html;
     if (ui.view === 'collection') renderResults();
     if (ui.view === 'shop') renderShop();
     if (ui.view === 'reports' && ui.report === 'custom') renderCustom();
     if (ui.view === 'reports' && ui.report === 'insurance') hydratePhotos($('#main'));
+    if (ui.view === 'reports' && ui.report === 'value') wireValueChart();
     if (ui.view === 'labels') renderLabelList();
     renderChip();
   }
@@ -1244,6 +1383,16 @@
     },
     'install-unhide'() { settings.installHidden = ''; saveSettings(); render(); toast('Install reminder turned back on'); },
     'train-new'() { editTrain(null); },
+    'add-part'() { editPart(null); },
+    'edit-part'(el) { editPart(el.dataset.id); },
+    'delete-part'(el) { const p = find('parts', el.dataset.id); if (!p || !confirm('Delete “' + (p.name || 'part') + '”?')) return; remove('parts', p.id); render(); toast('Deleted'); },
+    'part-qty'(el) { const p = find('parts', el.dataset.id); if (!p) return; p.qty = Math.max(0, C.num(p.qty) + (+el.dataset.d)); upsert('parts', p); render(); if (C.lowStock([p]).length && +el.dataset.d < 0) toast('Running low on ' + p.name); },
+    'parts-remind-hide'() { settings.partsRemindHidden = today(); saveSettings(); render(); toast('Hidden until tomorrow'); },
+    'log-test'(el) { const i = find('items', el.dataset.id); if (i) logTestDialog(i); },
+    'del-test'(el) { const i = find('items', el.dataset.id); if (!i) return; i.tests = (i.tests || []).filter(t => t.id !== el.dataset.tid); upsert('items', i); showItem(i.id); render(); },
+    'gaps-toggle'() { ui.gaps = !ui.gaps; render(); },
+    'gap-add'(el) { const g = settings.gaps || {}, rr = ($('[data-gaps="railroad"]') || {}).value || '', era = ($('[data-gaps="era"]') || {}).value || '';
+      editWish(null, { name: [rr.replace(/\s*\(.*\)$/, ''), el.dataset.kind].filter(Boolean).join(' '), type: el.dataset.type, railroad: rr, era, priority: 'Medium' }); },
     'train-edit'(el) { editTrain(el.dataset.id); },
     'train-del'(el) { const t = find('trains', el.dataset.id); if (!t || !confirm('Delete the train “' + (t.name || '') + '”? The models stay in your collection.')) return; remove('trains', t.id); dlg.close(); render(); toast('Train deleted'); },
     'tr-add'(el) { ui.trainDraft.cars.push(el.dataset.id); const y = ($('#trpick', dlg) || {}).scrollTop; refreshTrainParts(); const p = $('#trpick', dlg); if (p && y) p.scrollTop = y; },
@@ -1364,6 +1513,8 @@
   document.addEventListener('input', e => {
     onFilter(e);
     if (e.target.id === 'shopq') { ui.shopq = e.target.value; renderShop(); return; }
+    if (e.target.id === 'partsq') { ui.partsq = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#partsq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { /* ignore */ } } return; }
+    if (e.target.name === 'dccAddress' && e.target.form && e.target.form.dataset.form === 'item') { const h = $('#addrhint', e.target.form); if (h) h.innerHTML = addrHint(e.target.value, e.target.form.dataset.id); return; }
     if (e.target.id === 'trq' && ui.trainDraft) { ui.trainDraft.q = e.target.value; const p = $('#trpick', dlg); if (p) p.innerHTML = trainPickHtml(); return; }
     if (e.target.id === 'crq') { crFilters().q = e.target.value; renderCustom(); return; }
     if (e.target.matches && e.target.matches('[data-lblq]')) { ui.labels.q = e.target.value; renderLabelList(); return; }
@@ -1389,6 +1540,8 @@
       else { box.hidden = true; e.target.dataset.prev = e.target.value; }
       return;
     }
+    if (e.target.matches && e.target.matches('[data-gaps]')) { settings.gaps = Object.assign({}, settings.gaps, { [e.target.dataset.gaps]: e.target.value }); saveSettings(); render(); return; }
+    if (e.target.name === 'result' && e.target.form && e.target.form.dataset.form === 'test') { const b = $('#testprobs', e.target.form); if (b) b.hidden = e.target.value !== 'problem'; return; }
     if (e.target.matches && e.target.matches('[data-insphotos]')) { ui.insPhotos = e.target.checked; render(); return; }
     if (e.target.id === 'quickphoto') {
       const i = find('items', ui.quickPhotoFor), file = e.target.files && e.target.files[0]; if (!i || !file) return;
@@ -1436,6 +1589,13 @@
     else if (kind === 'preorder') savePreorder(form);
     else if (kind === 'wish') saveWish(form);
     else if (kind === 'train') saveTrain(form);
+    else if (kind === 'part') savePart(form);
+    else if (kind === 'test') {
+      const i = find('items', form.dataset.id), f = formValues(form); if (!i) return;
+      const result = f.result === 'problem' ? 'problem' : 'ok', problems = result === 'problem' ? [...form.querySelectorAll('input[name="problem"]:checked')].map(x => x.value) : [];
+      i.tests = [{ id: C.uid(), date: C.isDate(f.date) ? f.date : today(), result, problems, where: (f.where || '').trim(), note: (f.note || '').trim() }].concat(i.tests || []);
+      upsert('items', i); showItem(i.id); render(); toast(result === 'ok' ? 'Test run logged ✓' : 'Problem logged');
+    }
     else if (kind === 'service') {
       const i = find('items', form.dataset.id), f = formValues(form); if (!i) return;
       const tasks = [...form.querySelectorAll('input[name="task"]:checked')].map(x => x.value), note = (f.note || '').trim();
@@ -1473,6 +1633,7 @@
   function checkForUpdate() { if (swReg && navigator.onLine) swReg.update().catch(() => { }); }
 
   /* ---------------- start ---------------- */
+  try { if (updateSnapshot()) persistLocal(); } catch (e) { /* ignore */ } // v3.20: record this month's value
   render();
   drive.restore();
   handleHash();

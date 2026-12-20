@@ -481,3 +481,37 @@ test('v3.19: train stats', () => {
   const m = C.mergeData({ items: [], trains: [{ id: 't', name: 'x', updatedAt: 2 }] }, { items: [] });
   assert.equal(m.trains.length, 1);
 });
+
+test('v3.20: DCC, tests, value series, roster gaps, parts, unknown tables', () => {
+  const items = [
+    { id: 'a', name: 'E8', type: 'Locomotive', dccAddress: '0003' }, { id: 'b', name: 'GP9', type: 'Locomotive', dccAddress: '3' },
+    { id: 'c', name: 'SW1500', type: 'Locomotive', locoType: 'EMD SW1500' }, { id: 'd', name: 'Box', type: 'Freight car' }
+  ];
+  const r = C.dccReport(items);
+  assert.deepEqual(r.clashes, ['3']); assert.equal(r.noAddress, 1); assert.equal(r.rows.length, 3);
+  assert.ok(r.rows.find(x => x.item.id === 'a').clash);
+  assert.deepEqual(C.addressUsers(items, '03', 'a').map(i => i.id), ['b']);
+  const t = [{ id: 'x', name: 'X', tests: [{ id: '1', date: '2026-12-01', result: 'problem', problems: ['derail'] }, { id: '2', date: '2026-12-10', result: 'ok' }] },
+    { id: 'y', name: 'Y', tests: [{ id: '3', date: '2026-12-05', result: 'problem', problems: ['stall'] }] }];
+  const log = C.testLog(t);
+  assert.equal(log.all.length, 3); assert.deepEqual(log.problems.map(p => p.item.id), ['y']);
+  const vs = C.valueSeries([{ id: '1', purchaseDate: '2026-10-15', purchasePrice: 10, quantity: 2 }, { id: '2', purchaseDate: '2026-12-01', purchasePrice: 5 }, { id: '3', purchasePrice: 7 }],
+    [{ id: '2026-12', value: 40 }], '2026-12-20');
+  assert.deepEqual(vs.points.map(p => [p.month, p.paid, p.value]), [['2026-10', 20, null], ['2026-11', 20, null], ['2026-12', 25, 40]]);
+  assert.equal(vs.undated, 1); assert.equal(vs.undatedPaid, 7);
+  assert.ok(C.snapshotChanged({ units: 1, paid: 1, value: 1, replacement: 1 }, { units: 1, paid: 2, value: 1, replacement: 1 }));
+  assert.ok(!C.snapshotChanged({ units: 1, paid: 1, value: 1, replacement: 1 }, { units: 1, paid: 1, value: 1, replacement: 1 }));
+  const g = C.rosterGaps([{ id: 'h', railroad: 'Ann Arbor (AA)', era: 'IV', type: 'Freight car', carClass: 'Hopper - 54\' PS' }, { id: 'ch', railroad: 'Ann Arbor (AA)', type: 'Freight car', carClass: 'Covered hopper' }, { id: 's', railroad: 'Ann Arbor (AA)', type: 'Locomotive', locoType: 'EMD SW1500' }],
+    [{ id: 'w', railroad: 'ann arbor (aa)', type: 'Caboose / Brake van', name: 'AA caboose' }], 'Ann Arbor (AA)', '');
+  const k = name => g.find(x => x.kind === name);
+  assert.equal(k('Open hopper').owned.length, 1); assert.equal(k('Covered hopper').owned.length, 1); assert.equal(k('Switcher').owned.length, 1); assert.equal(k('Road locomotive').owned.length, 0);
+  assert.equal(k('Caboose').wished.length, 1); assert.equal(k('Boxcar').owned.length, 0);
+  assert.deepEqual(C.lowStock([{ id: 'p', name: 'Kadee #5', qty: 2, minQty: 4 }, { id: 'q', name: 'Oil', qty: 3, minQty: 0 }, { id: 'r', name: 'Wheels', qty: 10, minQty: 4 }]).map(p => p.id), ['p']);
+  const m = C.mergeData({ items: [], futureTable: [{ id: 'f', updatedAt: 1 }] }, { items: [] });
+  assert.equal(m.futureTable.length, 1);
+  assert.equal(C.purgeTombstones(m, 1000).futureTable.length, 1);
+});
+
+test('v3.20: stableStringify keeps unknown tables', () => {
+  assert.ok(JSON.parse(C.stableStringify({ items: [], newThing: [{ id: 'z' }] })).newThing.length === 1);
+});
