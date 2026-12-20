@@ -466,7 +466,7 @@
       '<div id="duphint"></div>' +
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
-      '<fieldset><legend>DCC</legend><div class="grid">' + fld('dccAddress', 'Loco address', v.dccAddress) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
+      '<fieldset><legend>DCC</legend><div class="grid">' + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
       '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -606,7 +606,7 @@
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
       '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
-      '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b></p>' +
+      '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b> <button class="btn small" data-action="check-update">Check for updates</button></p><p class="muted">The app checks for a new version every minute while it is open, and when you tap Sync.</p>' +
       '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
   }
 
@@ -664,7 +664,8 @@
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
     print() { window.print(); },
-    'sync-now'() { sync(true); },
+    'sync-now'() { sync(true); checkForUpdate(); },
+    'check-update'() { checkForUpdate(); toast('Checking for a new version…'); },
     'conflict-restore'(el) {
       const c = conflicts[+el.dataset.idx]; if (!c) return;
       if (c.lost.deleted) remove(c.table, c.id); else upsert(c.table, Object.assign({}, c.lost));
@@ -783,6 +784,10 @@
     }
   });
 
+  /* ---------------- app updates ---------------- */
+  let swReg = null;
+  function checkForUpdate() { if (swReg && navigator.onLine) swReg.update().catch(() => { }); }
+
   /* ---------------- start ---------------- */
   render();
   drive.restore();
@@ -795,8 +800,11 @@
       const b = document.createElement('button'); b.id = 'updatebar'; b.type = 'button'; b.textContent = 'Update available. Tap to reload';
       b.addEventListener('click', () => location.reload()); document.body.appendChild(b);
     });
-    navigator.serviceWorker.register('sw.js').then(reg => {
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
+    // updateViaCache 'none': fetch sw.js AND version.js fresh each check, so a new upload is noticed straight away.
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      swReg = reg;
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+      setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 60000); // every minute while open
     }).catch(() => { });
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
