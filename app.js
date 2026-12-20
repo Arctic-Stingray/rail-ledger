@@ -323,9 +323,17 @@
       vals.map(o => '<option value="' + esc(o) + '"' + (!off && v && o.toLowerCase() === v.toLowerCase() ? ' selected' : '') + '>' + esc(o) + '</option>').join('') +
       '<option value="' + ADD_NEW + '">＋ Add new…</option>';
   }
-  function pickFld(name, label, value, list) {
+  // Which type-dependent fields show: Power / Locomotive type for locomotives, Car class for cars. Blank type shows both.
+  function typeShows(type) { return { loco: !type || C.LOCO_TYPES.includes(type), car: !type || C.CAR_TYPES.includes(type) }; }
+  function applyTypeShows(form) {
+    const sel = form && $('select[name="type"]', form); if (!sel || form.dataset.form !== 'item') return;
+    const sh = typeShows(sel.value);
+    for (const el of $$('[data-show]', form)) el.hidden = !sh[el.dataset.show];
+  }
+  function pickFld(name, label, value, list, show, curType) {
     const id = 'f_' + name;
-    return '<div><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '" name="' + name + '" data-pick="' + list + '" data-prev="' + esc(value || '') + '">' + pickOptions(list, value) + '</select>' +
+    const vis = show ? ' data-show="' + show + '"' + (typeShows(curType)[show] ? '' : ' hidden') : '';
+    return '<div' + vis + '><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '" name="' + name + '" data-pick="' + list + '" data-prev="' + esc(value || '') + '">' + pickOptions(list, value) + '</select>' +
       '<div class="pickadd" hidden><input name="' + name + '__new" placeholder="New ' + esc((PICK_LABEL[list] || list).toLowerCase()) + '" autocomplete="off"><button type="button" class="btn small" data-action="pick-add" data-field="' + name + '">Add</button><button type="button" class="btn small" data-action="pick-cancel" data-field="' + name + '" aria-label="Cancel">✕</button></div></div>';
   }
   // Adds a value to a pick list (or brings back one that was removed). Returns the stored spelling.
@@ -402,7 +410,7 @@
   function filteredItems() {
     const q = ui.q.trim().toLowerCase();
     const list = C.live(data.items).filter(i => (!ui.type || i.type === ui.type) && (!ui.scale || i.scale === ui.scale) &&
-      (!q || [i.name, i.manufacturer, i.productCode, i.railroad, i.livery, i.location, i.notes, i.era, i.dccAddress, i.vendor, i.decoder, i.decoderType].join(' ').toLowerCase().includes(q)));
+      (!q || [i.name, i.manufacturer, i.productLine, i.productCode, i.upc, i.railroad, i.roadNumber, i.livery, i.location, i.notes, i.era, i.power, i.locoType, i.carClass, i.assetId, i.dccSound, i.dccAddress, i.vendor, i.decoder, i.decoderType].join(' ').toLowerCase().includes(q)));
     const by = {
       name: (a, b) => (a.name || '').localeCompare(b.name || ''),
       recent: (a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0),
@@ -444,9 +452,9 @@
     const maint = (i.maintenance || []).map(m => '<tr><td>' + esc(m.date) + '</td><td>' + esc(m.note) + '</td><td class="num"><button class="btn small danger" data-action="del-service" data-id="' + esc(i.id) + '" data-mid="' + esc(m.id) + '" aria-label="Delete entry">✕</button></td></tr>').join('');
     const body = '<div class="dlg-body">' +
       ((i.photos || []).length ? '<div class="photos">' + i.photos.map(p => '<div class="ph" data-action="photo-view" data-pid="' + esc(p.id) + '" data-drive="' + esc(p.driveId || '') + '">' + photoImg(p) + '</div>').join('') + '</div>' : '') +
-      '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product code', esc(i.productCode)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
-      kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
-      ((i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
+      '<dl class="kv">' + kv('Type', esc(i.type)) + kv('Power', esc(i.power)) + kv('Locomotive type', esc(i.locoType)) + kv('Car class', esc(i.carClass)) + kv('Manufacturer', esc(i.manufacturer)) + kv('Product line', esc(i.productLine)) + kv('Product code', esc(i.productCode)) + kv('UPC / barcode', esc(i.upc)) + kv('Railroad / Railway', esc(i.railroad)) + kv('Road number', esc(i.roadNumber)) + kv('Scale', esc(i.scale)) + kv('Era', esc(i.era)) + kv('Livery', esc(i.livery)) + kv('Condition', esc(i.condition)) +
+      kv('Quantity', q > 1 ? String(q) : '') + kv('Location', esc(i.location)) + kv('Purchased', esc(price)) + kv('Current value', i.currentValue !== '' && i.currentValue != null ? money(i.currentValue) : '') + kv('Replacement value', i.replacementValue !== '' && i.replacementValue != null ? money(i.replacementValue) : '') + kv('Asset ID', esc(i.assetId)) + kv('Notes', esc(i.notes).replace(/\n/g, '<br>')) + '</dl>' +
+      ((i.dccSound || i.dccAddress || i.decoder || i.decoderType || i.decoderVersion || cvRows) ? '<h3 class="section">DCC</h3><dl class="kv">' + kv('DCC / sound', esc(i.dccSound)) + kv('Address', esc(i.dccAddress)) + kv('Decoder brand', esc(i.decoder)) + kv('Decoder type', esc(i.decoderType)) + kv('Decoder version', esc(i.decoderVersion)) + '</dl>' + (cvRows ? '<div class="tablewrap"><table><tr><th>CV</th><th>Value</th><th>Note</th></tr>' + cvRows + '</table></div>' : '') : '') +
       '<h3 class="section">Maintenance</h3>' + (due ? '<p>' + (due.due ? 'Next service due <b>' + esc(due.due) + '</b> ' + (due.overdue ? '<span class="tag bad">overdue</span>' : '') : '<span class="warn">Add a service entry or purchase date to start the schedule.</span>') + '</p>' : '<p class="muted">No service interval set. Edit this model to add one.</p>') +
       (maint ? '<div class="tablewrap"><table><tr><th>Date</th><th>Work done</th><th></th></tr>' + maint + '</table></div>' : '') +
       '<form data-form="service" data-id="' + esc(i.id) + '" class="grid" style="margin-top:10px"><div><label for="sv_date">Date</label><input id="sv_date" name="date" type="date" value="' + today() + '" required></div><div class="wide"><label for="sv_note">Add service entry</label><input id="sv_note" name="note" placeholder="Cleaned wheels, oiled gearbox…"></div><div><button class="btn" type="submit">Add entry</button></div></form></div>';
@@ -460,13 +468,14 @@
     const v = i || {};
     const draftPhotos = ui.draft.photos;
     return datalist('dl_scale', SCALES) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location).concat(C.listValues(data, 'location')))) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) +
-      pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
-      fld('condition', 'Condition', v.condition, { options: C.CONDITIONS }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '</div>' +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) +
+      pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('roadNumber', 'Road number', v.roadNumber) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
+      pickFld('power', 'Power', v.power, 'power', 'loco', v.type) + pickFld('locoType', 'Locomotive type', v.locoType, 'locoType', 'loco', v.type) + pickFld('carClass', 'Car class', v.carClass, 'carClass', 'car', v.type) +
+      pickFld('condition', 'Condition', v.condition, 'condition') + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + fld('assetId', 'Asset ID', v.assetId) + '</div>' +
       '<div id="duphint"></div>' +
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') +
       fld('currentValue', 'Current value', v.currentValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('replacementValue', 'Replacement value (insurance)', v.replacementValue, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '</div></fieldset>' +
-      '<fieldset><legend>DCC</legend><div class="grid">' + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
+      '<fieldset><legend>DCC</legend><div class="grid">' + pickFld('dccSound', 'DCC / sound', v.dccSound, 'dccSound') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
       '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -482,7 +491,8 @@
   function saveItem(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('items', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now(), maintenance: [] }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'railroad', 'scale', 'era', 'livery', 'condition', 'purchaseDate', 'vendor', 'location', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'assetId', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'railroad', 'roadNumber', 'scale', 'era', 'livery', 'power', 'locoType', 'carClass', 'condition', 'purchaseDate', 'vendor', 'location', 'dccSound', 'dccAddress', 'decoder', 'decoderType', 'decoderVersion', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
+    const sh = typeShows(rec.type); if (!sh.loco) { rec.power = ''; rec.locoType = ''; } if (!sh.car) rec.carClass = '';
     rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
     for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths']) rec[k] = numOrBlank(f[k]);
     rec.cvs = C.parseCVs(f.cvsText);
@@ -514,7 +524,7 @@
   function preorderFormHtml(p) {
     const v = p || {};
     return datalist('dl_scale', SCALES) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
       '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
       pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -526,7 +536,7 @@
   function savePreorder(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('preorders', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'vendor', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.cost = numOrBlank(f.cost); rec.deposit = numOrBlank(f.deposit); rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
     if (!rec.status) rec.status = 'Ordered';
     upsert('preorders', rec);
@@ -548,12 +558,12 @@
   function editWish(id) {
     const w = id ? find('wishlist', id) : null, v = w || {};
     formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
   }
   function saveWish(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.price = numOrBlank(f.price);
     upsert('wishlist', rec); dlg.close(); render(); toast('Saved');
   }
@@ -720,9 +730,21 @@
     if (window.jsQR) return Promise.resolve();
     return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/jsqr.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   }
+  // Box barcodes (UPC / EAN) where the browser can't read them itself, e.g. Safari on iPad. Loaded only when needed.
+  function loadZXing() {
+    if (window.ZXing) return Promise.resolve();
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/zxing.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  }
+  function zxingReader() {
+    const Z = window.ZXing, hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_E]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const r = new Z.MultiFormatReader(); r.setHints(hints); return r;
+  }
+  const BOX_FORMATS = ['ean_13', 'upc_a', 'ean_8', 'upc_e'];
   function stopScan() { if (!scan) return; scan.stop = true; (scan.stream ? scan.stream.getTracks() : []).forEach(t => t.stop()); scan = null; }
   async function openScanner() {
-    openDialog('Scan a label', '<div class="dlg-body"><div class="scanbox"><video id="scanvid" playsinline muted autoplay></video><div class="aim"></div></div><p id="scanmsg" class="muted">Point the camera at a Rail Ledger label.</p></div>');
+    openDialog('Scan a label or barcode', '<div class="dlg-body"><div class="scanbox"><video id="scanvid" playsinline muted autoplay></video><div class="aim"></div></div><p id="scanmsg" class="muted">Point the camera at a Rail Ledger label, or at the barcode on a box. Hold barcodes level and fill the frame.</p></div>');
     const msg = $('#scanmsg');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'This browser cannot use the camera here.'; return; }
     stopScan(); const me = scan = { stop: false };
@@ -730,9 +752,15 @@
       me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       if (me.stop) { me.stream.getTracks().forEach(t => t.stop()); return; }
       const v = $('#scanvid'); v.srcObject = me.stream; await v.play();
-      let detector = null;
-      try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+      let detector = null, boxNative = false, reader = null, frame = 0;
+      try {
+        if ('BarcodeDetector' in window) {
+          const have = await BarcodeDetector.getSupportedFormats();
+          if (have.includes('qr_code')) { const f = ['qr_code'].concat(BOX_FORMATS.filter(x => have.includes(x))); boxNative = f.length > 1; detector = new BarcodeDetector({ formats: f }); }
+        }
+      } catch (e) { detector = null; boxNative = false; }
       if (!detector) await loadJsQR();
+      if (!boxNative) { try { await loadZXing(); reader = zxingReader(); } catch (e) { reader = null; } }
       const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
       const tick = async () => {
         if (me.stop) return;
@@ -740,18 +768,24 @@
         try {
           if (v.videoWidth) {
             if (detector) { const r = await detector.detect(v); if (r[0]) text = r[0].rawValue; }
-            else {
-              const k = Math.min(1, 800 / v.videoWidth); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
-              ctx.drawImage(v, 0, 0, cv.width, cv.height); const img = ctx.getImageData(0, 0, cv.width, cv.height);
-              const r = window.jsQR(img.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
+            const needCanvas = !text && (!detector || (reader && frame % 2 === 0));
+            if (needCanvas) {
+              const k = Math.min(1, (reader ? 1280 : 800) / v.videoWidth); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+              ctx.drawImage(v, 0, 0, cv.width, cv.height);
+              if (!detector) { const img = ctx.getImageData(0, 0, cv.width, cv.height); const r = window.jsQR(img.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' }); if (r) text = r.data; }
+              if (!text && reader && frame % 2 === 0) {
+                try { const Z = window.ZXing; text = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText(); } catch (e) { /* no barcode in this frame */ }
+              }
             }
+            frame++;
           }
         } catch (e) { /* keep trying */ }
         if (me.stop) return;
         if (text) {
           const t = C.parseLabelLink(text);
           if (t) { stopScan(); openLabelTarget(t); return; }
-          msg.textContent = 'That code is not a Rail Ledger label.';
+          if (C.looksLikeBarcode(text)) { stopScan(); openBarcode(text.trim()); return; }
+          msg.textContent = 'That code is not a Rail Ledger label or a box barcode.';
         }
         setTimeout(tick, 120);
       };
@@ -768,6 +802,13 @@
       return openDialog('Model not found', '<div class="dlg-body"><p>' + (C.live(data.items).length ? 'That model is not in this collection. It may have been deleted.' : noDataHint()) + '</p></div>');
     }
     showBox(t.value);
+  }
+  // A scanned box barcode: one matching model opens it; otherwise Shop check shows owned / on order / wish list.
+  function openBarcode(code) {
+    const hits = C.live(data.items).filter(i => C.sameBarcode(i.upc, code));
+    if (hits.length === 1) return showItem(hits[0].id);
+    if (dlg.open) dlg.close();
+    ui.shopq = code; ui.view = 'shop'; render(); window.scrollTo(0, 0);
   }
   function noDataHint() { return 'This copy of Rail Ledger has no models yet. On iPad, open Rail Ledger from your Home Screen and use 📷 Scan there, or sign in to Google here under Settings.'; }
   function showBox(loc) {
@@ -786,7 +827,7 @@
 
   /* shop check */
   function viewShop() {
-    return '<div class="shopbar"><input type="search" id="shopq" placeholder="Product code, name or maker" value="' + esc(ui.shopq) + '" aria-label="Do I own this?" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" data-action="scan">📷 Scan label</button></div>' +
+    return '<div class="shopbar"><input type="search" id="shopq" placeholder="Product code, barcode, name or maker" value="' + esc(ui.shopq) + '" aria-label="Do I own this?" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" data-action="scan">📷 Scan</button></div>' +
       '<div id="shopres"></div><p class="muted">Works offline. Searches models, pre-orders and the wish list on this device' + (settings.lastSync ? ' (last synced ' + esc(new Date(settings.lastSync).toLocaleString()) + ')' : '') + '. Dashes, spaces and capitals in product codes don’t matter.</p>';
   }
   function renderShop() {
@@ -801,7 +842,8 @@
     else verdict = '<div class="verdict no">❌ Not in your collection' + (wish.length ? ', but it is on your wish list' : '') + '</div>';
     const row = (inner, action, id) => '<li><button type="button"' + (action ? ' data-action="' + action + '" data-id="' + esc(id) + '"' : '') + '>' + inner + '</button></li>';
     const sub = rec => esc([rec.manufacturer, rec.productCode, rec.scale].filter(Boolean).join(' · '));
-    box.innerHTML = verdict +
+    const addBc = !owned.length && C.looksLikeBarcode(q) ? '<p><button class="btn" data-action="add-item-upc" data-upc="' + esc(q) + '">＋ Add a model with this barcode</button></p>' : '';
+    box.innerHTML = verdict + addBc +
       (owned.length ? '<h3 class="section">Owned</h3><ul class="boxlist">' + owned.map(x => { const i = x.record; return row('<span class="ic">' + iconFor(i.type) + '</span><span><b>' + esc(i.name) + '</b>' + (C.qty(i) > 1 ? ' <span class="muted">×' + C.qty(i) + '</span>' : '') + '<br><span class="muted">' + sub(i) + (i.location ? ' · 📍 ' + esc(i.location) : '') + (i.purchasePrice !== '' && i.purchasePrice != null ? ' · paid ' + money(i.purchasePrice) : '') + '</span></span>', 'open-item', i.id); }).join('') + '</ul>' : '') +
       (po.length ? '<h3 class="section">On order</h3><ul class="boxlist">' + po.map(x => { const p = x.record; return row('<span class="ic">📦</span><span><b>' + esc(p.name) + '</b><br><span class="muted">' + sub(p) + ' · ' + esc(p.status || 'Ordered') + (p.vendor ? ' · ' + esc(p.vendor) : '') + (p.expectedDelivery ? ' · due ' + esc(p.expectedDelivery) : '') + '</span></span>', 'edit-preorder', p.id); }).join('') + '</ul>' : '') +
       (wish.length ? '<h3 class="section">Wish list</h3><ul class="boxlist">' + wish.map(x => { const w = x.record; return row('<span class="ic">⭐</span><span><b>' + esc(w.name) + '</b><br><span class="muted">' + sub(w) + (w.price !== '' && w.price != null ? ' · ' + money(w.price) : '') + '</span></span>', 'edit-wish', w.id); }).join('') + '</ul>' : '');
@@ -849,6 +891,7 @@
     'lbl-delete'(el) { deleteLocation(el.dataset.loc); },
     'close-dlg'() { dlg.close(); },
     'add-item'() { editItem(null); },
+    'add-item-upc'(el) { editItem(null, { upc: el.dataset.upc }); },
     'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
     'edit-item'(el) { editItem(el.dataset.id); },
     'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; editItem(null, copy); },
@@ -940,6 +983,7 @@
     if (e.target.dataset && e.target.dataset.filter) return onFilter(e);
     if (e.target.dataset && e.target.dataset.lbl) { const set = ui.labels.sel[e.target.dataset.lbl]; if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value); renderLabelSide(); return; }
     if (e.target.matches && e.target.matches('[data-lbloutline]')) { ui.labels.outline = e.target.checked; return; }
+    if (e.target.name === 'type' && e.target.form) { applyTypeShows(e.target.form); return; }
     if (e.target.dataset && e.target.dataset.pick) {
       const box = e.target.nextElementSibling;
       if (e.target.value === ADD_NEW) { box.hidden = false; $('input', box).focus(); }

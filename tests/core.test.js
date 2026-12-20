@@ -210,7 +210,7 @@ test('pick lists: a collection seeded by 3.2 gets the new vendor and decoder lis
   const old = { items: [], preorders: [], wishlist: [], lists: [{ id: 'seed:v1', updatedAt: 1 }, { id: 'manufacturer:kato', list: 'manufacturer', value: 'Kato', updatedAt: 1 }] };
   const d = C.seedLists(old);
   assert.deepEqual(C.listValues(d, 'manufacturer'), ['Kato']); // v1 not re-added
-  assert.deepEqual(C.listValues(d, 'decoderType'), ['Blunami', 'Econami', 'Paragon 3', 'Paragon 4', 'Tsunami']);
+  assert.deepEqual(C.listValues(d, 'decoderType'), ['Blunami', 'Econami', 'LokSound', 'Paragon 2', 'Paragon 3', 'Paragon 4', 'Tsunami']);
   assert.ok(C.listValues(d, 'vendor').includes('Trainworld'));
   assert.ok(C.listValues(d, 'decoder').includes('ESU'));
   assert.equal(C.seedLists(d), d);
@@ -266,4 +266,48 @@ test('shop search: product codes match ignoring dashes, spaces and case', () => 
   assert.deepEqual(C.ownSearch(data, 'conrail gp38').items.map(x => x.record.id), ['a']);
   assert.equal(C.ownSearch(data, 'nothing here').items.length, 0);
   assert.equal(C.ownSearch(data, '  ').items.length, 0);
+});
+
+test('3.7: new drop-down lists are seeded once, from the spreadsheet', () => {
+  const d = C.seedLists(C.emptyData());
+  assert.deepEqual(C.listValues(d, 'condition'), ['Like New', 'Needs Repair', 'New (NIB)', 'Used']);
+  assert.deepEqual(C.listValues(d, 'power'), ['Diesel', 'Electric', 'Steam']);
+  assert.deepEqual(C.listValues(d, 'dccSound'), ['DC', 'DCC Equipped', 'DCC Ready', 'DCC Sound']);
+  assert.ok(C.listValues(d, 'productLine').includes('Proto 2000'));
+  assert.ok(C.listValues(d, 'locoType').includes('EMD GP35'));
+  assert.ok(C.listValues(d, 'carClass').includes('100 Ton 4 Bay Hopper'));
+  assert.ok(!C.listValues(d, 'carClass').includes('Locomotive'));
+  assert.equal(C.seedLists(d), d);
+});
+
+test('3.7: era spelling fix on a collection seeded before 3.7', () => {
+  const old = { items: [{ id: 'i1', era: 'V( 1970s-1980s)', updatedAt: 5 }, { id: 'i2', era: 'IV (1950s-1960s)', updatedAt: 5 }], preorders: [], wishlist: [],
+    lists: [{ id: 'seed:v1', updatedAt: 1 }, { id: 'seed:v2', updatedAt: 1 }, { id: 'era:v( 1970s-1980s)', list: 'era', value: 'V( 1970s-1980s)', updatedAt: 1 }, { id: 'era:ii (1900-1920s)', list: 'era', value: 'II (1900-1920s)', updatedAt: 1 }, { id: 'era:iv (1950s-1960s)', list: 'era', value: 'IV (1950s-1960s)', updatedAt: 1 }] };
+  const d = C.seedLists(old);
+  assert.deepEqual(C.listValues(d, 'era'), ['II (1900s-1920s)', 'IV (1950s-1960s)', 'V (1970s-1980s)']);
+  assert.equal(d.items[0].era, 'V (1970s-1980s)');
+  assert.equal(d.items[1], old.items[1]);
+  // another device not yet updated still has the old entry: the fix wins after merge
+  assert.ok(!C.listValues(C.mergeData(old, d), 'era').includes('V( 1970s-1980s)'));
+  assert.equal(C.seedLists(d), d);
+  // a fresh collection gets the right spellings straight away
+  assert.ok(C.listValues(C.seedLists(C.emptyData()), 'era').includes('V (1970s-1980s)'));
+});
+
+test('3.7: barcodes match without leading zeros and Shop check finds a UPC', () => {
+  assert.ok(C.sameBarcode('0797534272590', '797534272590'));
+  assert.ok(!C.sameBarcode('', ''));
+  assert.ok(C.looksLikeBarcode('797534272590')); assert.ok(!C.looksLikeBarcode('37-029'));
+  const data = { items: [{ id: 'a', name: 'GP35', productCode: '37-029', upc: '797534272590' }], preorders: [], wishlist: [] };
+  const r = C.ownSearch(data, '0797534272590');
+  assert.equal(r.items.length, 1); assert.equal(r.items[0].match, 'code');
+});
+
+test('3.7: spreadsheet headings map to the new fields', () => {
+  const csv = 'Asset ID,Manufacturer,Product Line,Catalog / Item Number,Scale,Type,Car Class,Locomotive Type,Road Name,Road Number,Era,DCC/Sound,UPC/EAN,Storage Location,Seller/Store\n' +
+    'INV-00003,Kato,,37-029,HO,Diesel,Locomotive,EMD GP35,Pennsylvania (PRR),2299,IV (1950s-1960s),DC,797534272590,Box 1,Trainworld\n';
+  const r = C.importCSV(csv, C.ITEM_COLUMNS, 1).records[0];
+  assert.equal(r.assetId, 'INV-00003'); assert.equal(r.productCode, '37-029'); assert.equal(r.railroad, 'Pennsylvania (PRR)');
+  assert.equal(r.roadNumber, '2299'); assert.equal(r.locoType, 'EMD GP35'); assert.equal(r.carClass, 'Locomotive');
+  assert.equal(r.dccSound, 'DC'); assert.equal(r.upc, '797534272590'); assert.equal(r.location, 'Box 1'); assert.equal(r.vendor, 'Trainworld');
 });

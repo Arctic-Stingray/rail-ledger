@@ -8,26 +8,29 @@
   const TABLES = ['items', 'preorders', 'wishlist', 'lists'];
   const RECORD_TABLES = ['items', 'preorders', 'wishlist']; // 'lists' holds pick-list entries (Manufacturer, Railroad, Era)
   const TYPES = ['Locomotive', 'Passenger car', 'Freight car', 'Multiple unit', 'Caboose / Brake van', 'Accessory', 'Building', 'Track / Turnout', 'Controller / DCC', 'Decoder', 'Other'];
-  const CONDITIONS = ['New / boxed', 'Excellent', 'Good', 'Fair', 'Poor / needs work'];
+  const CONDITIONS = ['New (NIB)', 'Like New', 'Used', 'Needs Repair']; // 3.7: also an editable list (see PICK_LISTS)
+  // Which types show the Power / Locomotive type fields, and which show Car class.
+  const LOCO_TYPES = ['Locomotive', 'Multiple unit'], CAR_TYPES = ['Freight car', 'Passenger car', 'Caboose / Brake van'];
   const PREORDER_STATUSES = ['Ordered', 'Shipped', 'Delayed', 'Received', 'Cancelled'];
   const OUTSTANDING = ['Ordered', 'Shipped', 'Delayed'];
   const PRIORITIES = ['High', 'Medium', 'Low'];
 
   const ITEM_COLUMNS = [
-    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'],
-    ['railroad', 'Railroad / Railway'], ['scale', 'Scale'], ['era', 'Era'], ['livery', 'Livery'],
+    ['name', 'Name'], ['assetId', 'Asset ID'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'],
+    ['railroad', 'Railroad / Railway'], ['roadNumber', 'Road number'], ['scale', 'Scale'], ['era', 'Era'], ['livery', 'Livery'],
+    ['power', 'Power'], ['locoType', 'Locomotive type'], ['carClass', 'Car class'],
     ['condition', 'Condition'], ['quantity', 'Quantity'], ['purchaseDate', 'Purchase date'],
     ['purchasePrice', 'Purchase price'], ['currentValue', 'Current value'], ['replacementValue', 'Replacement value'],
-    ['vendor', 'Vendor'], ['location', 'Location'], ['dccAddress', 'DCC address'], ['decoder', 'Decoder brand'], ['decoderType', 'Decoder type'], ['decoderVersion', 'Decoder version'],
+    ['vendor', 'Vendor'], ['location', 'Location'], ['dccSound', 'DCC / sound'], ['dccAddress', 'DCC address'], ['decoder', 'Decoder brand'], ['decoderType', 'Decoder type'], ['decoderVersion', 'Decoder version'],
     ['cvs', 'CVs'], ['serviceIntervalMonths', 'Service interval (months)'], ['lastServiced', 'Last serviced'], ['notes', 'Notes']
   ];
   const PREORDER_COLUMNS = [
-    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'], ['scale', 'Scale'],
+    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'], ['scale', 'Scale'],
     ['cost', 'Cost each'], ['quantity', 'Quantity'], ['deposit', 'Deposit paid'], ['vendor', 'Vendor'],
     ['dateOrdered', 'Date ordered'], ['expectedDelivery', 'Expected delivery'], ['status', 'Status'], ['url', 'Website link'], ['notes', 'Notes']
   ];
   const WISHLIST_COLUMNS = [
-    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productCode', 'Product code'], ['scale', 'Scale'],
+    ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'], ['scale', 'Scale'],
     ['price', 'Price'], ['vendor', 'Vendor'], ['url', 'Website link'], ['priority', 'Priority'], ['notes', 'Notes']
   ];
   const NUMERIC = new Set(['quantity', 'purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'cost', 'deposit', 'price']);
@@ -112,10 +115,14 @@
   // Each entry is a record in data.lists: { id: '<list>:<lowercased value>', list, value, updatedAt }.
   // The id is built from the value, so every device that seeds or adds the same value makes the same record,
   // and a delete on one device (a tombstone, kept forever) removes it everywhere.
-  const PICK_LISTS = [['manufacturer', 'Manufacturer'], ['railroad', 'Railroad / Railway'], ['era', 'Era'], ['vendor', 'Vendor'], ['decoder', 'Decoder brand'], ['decoderType', 'Decoder type']];
+  const PICK_LISTS = [['manufacturer', 'Manufacturer'], ['railroad', 'Railroad / Railway'], ['era', 'Era'], ['vendor', 'Vendor'], ['decoder', 'Decoder brand'], ['decoderType', 'Decoder type'],
+    ['productLine', 'Product line'], ['locoType', 'Locomotive type'], ['carClass', 'Car class'], ['power', 'Power'], ['dccSound', 'DCC / sound'], ['condition', 'Condition']];
   // Starting values, added once per collection. A later group is added when an update brings new lists.
-  const PICK_SEED_GROUPS = [['seed:v1', {"manufacturer": ["Accurail", "Athearn", "Atlas", "Bachmann", "Bowser", "Broadway Limited", "ExactRail", "Intermountain", "Kadee", "Kato", "Life-Like", "Mantua", "Micro-Trains", "Prairie Shadows", "Rapido", "Rivarosi", "ScaleTrains", "Stewart Hobbies", "Tangent", "Walthers"], "railroad": ["Aberdeen, Carolina and Western (ACWR)", "ACF", "Alabama and Tennessee River Railway (ATN)", "Algoma Central (AC)", "American Colloid Company", "Amtrak (AMTK)", "Amtrak California (CDTX)", "Ann Arbor (AA)", "Apalachicola Northern (AN)", "Arizona and California (ARZC)", "Atchison, Topeka and Santa Fe (ATSF)", "Atlanta & St. Andrews Bay (ASAB)", "Atlantic Coast Line (ACL)", "Baltimore & Ohio (B&O)", "Bangor & Aroostook (BAR)", "Belt Railway of Chicago (BRC)", "Berwind White Mining", "Bessemer and Lake Erie (BLE)", "Bethlehem Mines", "BNSF", "Borg Warner", "Boston & Maine (BM)", "Burlington Junction Railway (BJRY)", "Burlington Northern (BN)", "Canadian Forest Products", "Canadian National (CN)", "Canadian Pacific (CP)", "Cargill (CRGX)", "Carolina & Northwestern", "CDOT Conncticut (CDOT)", "Central California Traction Company (CCT)", "Central of Georgia Railroad (CG)", "Central of New Jersey (CNJ)", "Charleston and Western Carolina (C&WC)", "Chehalis Western (CWWR)", "Chesapeake & Ohio (C&O)", "Chessie (B&O)", "Chessie (C&O)", "Chicago & Eastern Illinois (C&EI)", "Chicago & Northwestern (CNW)", "Chicago, Burlington & Quincy (CB&Q)", "Cimarron Valley Railroad (CVR)", "CIT Group/Capital Finance", "Claremont & Concord", "Clinchfield", "Coastal Transportation", "Colorado and Southern (C&S)", "Connecticut Company", "Conrail (CR)", "Corn Products", "Cotton Belt (SSW)", "CSX (CSXT)", "Dakota, Minnesota & Eastern (DME)", "Dakota, Missouri Valley and Western Railroad (DMVW)", "Delaware & Hudson (D&H)", "Delaware, Lackawanna & Western (DL&W)", "Delaware-Lackawanna (DL)", "Demonstrator", "Denver & Rio Grande Western (D&RGW)", "Detroit, Toledo and Ironton (DTI)", "Duluth Missabe & Iron Range (DM&IR)", "Electro-Motive Diesel Demonstrator (EMDX)", "El Paso & Southwestern (EPSW)", "Erie Lackawanna (EL)", "Erie Railroad (ERIE)", "EXO", "Farmers Elevator (FEIX)", "Farmrail (GNBC)", "Ferrocarriles Nacionales de Mexico (FNM)", "Ferromex (FXE)", "Florida East Coast (FEC)", "Foster Townsend Rail Logistics (FTRL)", "GATX Rail Locomotive Group (GMTX)", "Genessee Valley", "Georgia Central Railway (GC)", "Georgia Pacific (GP)", "Gifford Hill (GIHX)", "Golden West (GVSR)", "Governmnet of Canada", "Grain Train", "Grand Trunk Western (GTW)", "Greater Winnipeg Water District", "Great Lakes Central Railroad (GLC)", "Great Northern (GN)", "Great Western Railway of Colorado (GWR) (OMLX)", "Green Bay & Western (GBW)", "Greenbrier, Cheat & Elk", "Guilford Rail System (B&M)", "Guilford Rail System (GRS)", "Guilford Rail System (MEC)", "Guilford Rail System (ST)", "Gulf Mobile & Ohio", "Hamersley", "Helm Leasing (HLCX)", "Hudson Bay Railway (HBRY)", "Illinois Central (IC)", "Indiana Harbor Belt (IHB)", "Kansas City Southern (KCS)", "Lehigh Valley (LV)", "LMX", "Louisville & Nashville (L&N)", "Louisville and Indiana (LIRC)", "Louisville and Indiana Railroad (LIRC)", "M. Lummus RR Construction Co.", "Maine Central (MEC)", "Maryland & Pennsylvania", "McCloud River (MR)", "Metra (METX)", "Metrolink (SCAX)", "Metro North Commuter Railroad (MNCR)", "Middletown & New Jersey", "MidSouth Railcorp (MSRC)", "Milwaukee Road (MILW)", "Minneapolis, Northfield & Southern (MNS)", "Missouri-Kansas-Texas (MKT)", "Missouri Pacific (MP)", "Monon (MON)", "Montana Rail Link (MRL)", "Morrison Knudsen (MKCX)", "Mower Lumber Co.", "National of Mexico (NdeM)", "National Railway Eqiuipment Company (NREX)", "New Haven (NH)", "New Jersey Transit (NJT)", "New York, Ontario & Western (NYO&W)", "New York, Susquehanna and Western (NYO&W)", "New York and Atlantic Railway (NYA)", "Nickel Plate Road (NKP)", "Norfolk & Western (NW)", "Norfolk Southern (NS)", "Northern Pacific (NP)", "Oakway Leasing (OWY)", "Ontario Northland (ONT)", "Pan Am (MEC)", "Pee Dee River Railway (PDRR)", "Penn Central (PC)", "Pennsylvania (PRR)", "Potash Corp.", "Pioneer Industrial Railroad (PRY) (PNRC)", "Pittsburgh & Lake Erie", "PPLX", "PTTX", "Providence and Worcester (PW)", "Quebec Gatineau (QGRY)", "Quebec North Shore (QNSL)", "Reading & Northern (RBMN)", "Reading (RDG)", "Red River Lumber", "Richmond, Fredericksburg, and Potomac (RF&P)", "Rock Island (CRIP)", "Rock Island (RI)", "Saskatchewan", "Seaboard Air Line (SAL)", "Seaboard Coast Line (SCL)", "Seaboard System (SBD)", "Shaeffer", "Soo Line (SOO)", "South Carolina Public Railway (SCRX)", "South Central Florida Express, Inc. (SCXF) (USSG)", "Southern (SOU)", "Southern Pacific (SP)", "Spokane, Portland and Seattle (SP&S)", "St Louis - San Francisco \"Frisco\" (SLSF)", "Texas Mexican Railway (TM)", "Tishomingo Railroad", "Trailer Train (DTTX)", "Trinity (TTAX)", "Undecorated", "Union Pacific (UP)", "Unlettered", "US Air Force (USAF)", "US Army (USAX)", "VIA Rail Canada (VIA)", "Virginian (VGN)", "Wabash (WAB)", "Webb Asset Management/Watco (WAMX)", "West Coast Express (WCE)", "Western Maryland (WM)", "Western Pacific (WP)", "Wheeling and Lake Erie Railway (WLE)", "Wisconsin & Southern (WSOR)", "Wisconsin Central (WC)", "Wonder Bread"], "era": ["I (pre-1900)", "II (1900-1920s)", "III (1930s-1940s)", "IV (1950s-1960s)", "V( 1970s-1980s)", "VI (1990s-present)"]}], ['seed:v2', {"vendor": ["Broadway Limited", "Midwest Model Railroad", "Overland Hobbies", "Toy Train Heaven", "Trainworld"], "decoder": ["Bachmann", "Broadway Limited", "ESU", "SoundTraxx"], "decoderType": ["Paragon 3", "Paragon 4", "Blunami", "Econami", "Tsunami"]}]];
-  const PICK_SEED = Object.assign({}, ...PICK_SEED_GROUPS.map(g => g[1]));
+  const PICK_SEED_GROUPS = [['seed:v1', {"manufacturer": ["Accurail", "Athearn", "Atlas", "Bachmann", "Bowser", "Broadway Limited", "ExactRail", "Intermountain", "Kadee", "Kato", "Life-Like", "Mantua", "Micro-Trains", "Prairie Shadows", "Rapido", "Rivarosi", "ScaleTrains", "Stewart Hobbies", "Tangent", "Walthers"], "railroad": ["Aberdeen, Carolina and Western (ACWR)", "ACF", "Alabama and Tennessee River Railway (ATN)", "Algoma Central (AC)", "American Colloid Company", "Amtrak (AMTK)", "Amtrak California (CDTX)", "Ann Arbor (AA)", "Apalachicola Northern (AN)", "Arizona and California (ARZC)", "Atchison, Topeka and Santa Fe (ATSF)", "Atlanta & St. Andrews Bay (ASAB)", "Atlantic Coast Line (ACL)", "Baltimore & Ohio (B&O)", "Bangor & Aroostook (BAR)", "Belt Railway of Chicago (BRC)", "Berwind White Mining", "Bessemer and Lake Erie (BLE)", "Bethlehem Mines", "BNSF", "Borg Warner", "Boston & Maine (BM)", "Burlington Junction Railway (BJRY)", "Burlington Northern (BN)", "Canadian Forest Products", "Canadian National (CN)", "Canadian Pacific (CP)", "Cargill (CRGX)", "Carolina & Northwestern", "CDOT Conncticut (CDOT)", "Central California Traction Company (CCT)", "Central of Georgia Railroad (CG)", "Central of New Jersey (CNJ)", "Charleston and Western Carolina (C&WC)", "Chehalis Western (CWWR)", "Chesapeake & Ohio (C&O)", "Chessie (B&O)", "Chessie (C&O)", "Chicago & Eastern Illinois (C&EI)", "Chicago & Northwestern (CNW)", "Chicago, Burlington & Quincy (CB&Q)", "Cimarron Valley Railroad (CVR)", "CIT Group/Capital Finance", "Claremont & Concord", "Clinchfield", "Coastal Transportation", "Colorado and Southern (C&S)", "Connecticut Company", "Conrail (CR)", "Corn Products", "Cotton Belt (SSW)", "CSX (CSXT)", "Dakota, Minnesota & Eastern (DME)", "Dakota, Missouri Valley and Western Railroad (DMVW)", "Delaware & Hudson (D&H)", "Delaware, Lackawanna & Western (DL&W)", "Delaware-Lackawanna (DL)", "Demonstrator", "Denver & Rio Grande Western (D&RGW)", "Detroit, Toledo and Ironton (DTI)", "Duluth Missabe & Iron Range (DM&IR)", "Electro-Motive Diesel Demonstrator (EMDX)", "El Paso & Southwestern (EPSW)", "Erie Lackawanna (EL)", "Erie Railroad (ERIE)", "EXO", "Farmers Elevator (FEIX)", "Farmrail (GNBC)", "Ferrocarriles Nacionales de Mexico (FNM)", "Ferromex (FXE)", "Florida East Coast (FEC)", "Foster Townsend Rail Logistics (FTRL)", "GATX Rail Locomotive Group (GMTX)", "Genessee Valley", "Georgia Central Railway (GC)", "Georgia Pacific (GP)", "Gifford Hill (GIHX)", "Golden West (GVSR)", "Governmnet of Canada", "Grain Train", "Grand Trunk Western (GTW)", "Greater Winnipeg Water District", "Great Lakes Central Railroad (GLC)", "Great Northern (GN)", "Great Western Railway of Colorado (GWR) (OMLX)", "Green Bay & Western (GBW)", "Greenbrier, Cheat & Elk", "Guilford Rail System (B&M)", "Guilford Rail System (GRS)", "Guilford Rail System (MEC)", "Guilford Rail System (ST)", "Gulf Mobile & Ohio", "Hamersley", "Helm Leasing (HLCX)", "Hudson Bay Railway (HBRY)", "Illinois Central (IC)", "Indiana Harbor Belt (IHB)", "Kansas City Southern (KCS)", "Lehigh Valley (LV)", "LMX", "Louisville & Nashville (L&N)", "Louisville and Indiana (LIRC)", "Louisville and Indiana Railroad (LIRC)", "M. Lummus RR Construction Co.", "Maine Central (MEC)", "Maryland & Pennsylvania", "McCloud River (MR)", "Metra (METX)", "Metrolink (SCAX)", "Metro North Commuter Railroad (MNCR)", "Middletown & New Jersey", "MidSouth Railcorp (MSRC)", "Milwaukee Road (MILW)", "Minneapolis, Northfield & Southern (MNS)", "Missouri-Kansas-Texas (MKT)", "Missouri Pacific (MP)", "Monon (MON)", "Montana Rail Link (MRL)", "Morrison Knudsen (MKCX)", "Mower Lumber Co.", "National of Mexico (NdeM)", "National Railway Eqiuipment Company (NREX)", "New Haven (NH)", "New Jersey Transit (NJT)", "New York, Ontario & Western (NYO&W)", "New York, Susquehanna and Western (NYO&W)", "New York and Atlantic Railway (NYA)", "Nickel Plate Road (NKP)", "Norfolk & Western (NW)", "Norfolk Southern (NS)", "Northern Pacific (NP)", "Oakway Leasing (OWY)", "Ontario Northland (ONT)", "Pan Am (MEC)", "Pee Dee River Railway (PDRR)", "Penn Central (PC)", "Pennsylvania (PRR)", "Potash Corp.", "Pioneer Industrial Railroad (PRY) (PNRC)", "Pittsburgh & Lake Erie", "PPLX", "PTTX", "Providence and Worcester (PW)", "Quebec Gatineau (QGRY)", "Quebec North Shore (QNSL)", "Reading & Northern (RBMN)", "Reading (RDG)", "Red River Lumber", "Richmond, Fredericksburg, and Potomac (RF&P)", "Rock Island (CRIP)", "Rock Island (RI)", "Saskatchewan", "Seaboard Air Line (SAL)", "Seaboard Coast Line (SCL)", "Seaboard System (SBD)", "Shaeffer", "Soo Line (SOO)", "South Carolina Public Railway (SCRX)", "South Central Florida Express, Inc. (SCXF) (USSG)", "Southern (SOU)", "Southern Pacific (SP)", "Spokane, Portland and Seattle (SP&S)", "St Louis - San Francisco \"Frisco\" (SLSF)", "Texas Mexican Railway (TM)", "Tishomingo Railroad", "Trailer Train (DTTX)", "Trinity (TTAX)", "Undecorated", "Union Pacific (UP)", "Unlettered", "US Air Force (USAF)", "US Army (USAX)", "VIA Rail Canada (VIA)", "Virginian (VGN)", "Wabash (WAB)", "Webb Asset Management/Watco (WAMX)", "West Coast Express (WCE)", "Western Maryland (WM)", "Western Pacific (WP)", "Wheeling and Lake Erie Railway (WLE)", "Wisconsin & Southern (WSOR)", "Wisconsin Central (WC)", "Wonder Bread"], "era": ["I (pre-1900)", "II (1900s-1920s)", "III (1930s-1940s)", "IV (1950s-1960s)", "V (1970s-1980s)", "VI (1990s-present)"]}], ['seed:v2', {"vendor": ["Broadway Limited", "Midwest Model Railroad", "Overland Hobbies", "Toy Train Heaven", "Trainworld"], "decoder": ["Bachmann", "Broadway Limited", "ESU", "SoundTraxx"], "decoderType": ["Paragon 3", "Paragon 4", "Blunami", "Econami", "Tsunami"]}], ['seed:v3', {"productLine": ["Executive Line", "Genesis", "Gold Line", "Gold Series", "Hybrid Brass", "Kit", "Mainline", "Master Series", "Operator", "Paragon 4", "Platinum Series", "Proto", "Proto 1000", "Proto 2000", "Ready-to-Roll", "Rivet Counter", "Roundhouse", "Silver Series", "Trainline", "Trainman"], "locoType": ["Alco 4-8-4", "Alco FA-1", "Alco HH660", "Alco PA", "Alco PA-1", "Alco RS-1", "Alco RS-3", "Alco S-2", "Alco S-4", "Baldwin AS-16", "Baldwin DS 4-4-1000", "CFB-16-4", "EMD E7A", "EMD E8/9", "EMD E8A", "EMD F3A", "EMD F3A/B", "EMD F3B", "EMD F40PH", "EMD F7A", "EMD F7A/A", "EMD F7A/B", "EMD F7B", "EMD FP45", "EMD FP7", "EMD GP15-1", "EMD GP30", "EMD GP35", "EMD GP38", "EMD GP38-2", "EMD GP39-2 Phase I", "EMD GP40", "EMD GP40-2", "EMD GP40-2L", "EMD GP7", "EMD GP9", "EMD GP9M", "EMD MP15AC", "EMD SD24", "EMD SD38", "EMD SD39", "EMD SD40-2", "EMD SD40M-2", "EMD SD40U", "EMD SD45", "EMD SD50", "EMD SD60M", "EMD SD70ACe", "EMD SD70M-2", "EMD SD90MAC", "EMD SW1200", "EMD SW7", "GE C39-8", "GE C40-B", "GE C44-9W", "GE ES44AC", "GE GG-1", "GE P42DC", "GE Tier 4 GEVO", "GE U28C", "GE U28CG", "GE U30C", "GE U33B", "GE U36B", "Hopper - 2 Bay - 34'", "Mikado K-2", "MLW M630", "PRR E6 4-4-2", "PRR J1", "PRR Q2 Duplex", "USRA 2-8-2"], "carClass": ["100 Ton 2 Bay Hopper 34'", "100 Ton 4 Bay Hopper", "250-Ton Crane Car", "70 Ton 12 PNL Triple Hopper H39", "70 Ton 13 PNL Triple Hopper H37", "70 Ton 14 PNL Hopper", "70 Ton 9 Panel AAR", "70 Ton Covered Hopper", "Boxcar", "Boxcar - 36' Wood Box Car", "Boxcar - 40'", "Boxcar - 40' AAR Modified", "Boxcar - 40' Insulated Steel", "Boxcar - 40' Plug Door", "Boxcar - 40' Welded Steel Boxcar", "Boxcar - 50' Double Door Plug", "Bulkhead Flatcar", "Caboose", "Coach - Super Continental Line", "Container", "Covered Hopper", "Covered Hopper - 50' PS2 2893", "Covered Hopper - ACF 3 Bay", "Dome Lounge", "Flatcar - 52' Depressed Center", "Flatcar - 60' Pullman Standard", "Gondola", "Hooper Offset", "Hopper", "Hopper - 2 Bay - 34'", "Hopper - 2 Bay - 36'", "Hopper - 2 Bay - 37' - 2980 cu ft.", "Hopper - 2 Bay -Gla", "Hopper - 3 Bay - 4750 cu ft.", "Hopper - 3800 cu ft", "Hopper - 4 Bay - Clamshell", "Hopper - 5250", "Hopper - 54' PS", "Hopper - 56' Centerflow", "Hopper - ACF Centerflow", "Hopper - Grain", "Husky Stack Car", "Intermodal Well Car", "Other", "Passenger Car", "Railgon Gondola", "Spine Car", "Tank Car", "Trailer/Chassis", "Well Car - 40'"], "power": ["Diesel", "Electric", "Steam"], "dccSound": ["DC", "DCC Ready", "DCC Equipped", "DCC Sound"], "condition": ["New (NIB)", "Like New", "Used", "Needs Repair"], "decoderType": ["LokSound", "Paragon 2"]}]];
+  const PICK_SEED = {};
+  for (const g of PICK_SEED_GROUPS) for (const k of Object.keys(g[1])) PICK_SEED[k] = (PICK_SEED[k] || []).concat(g[1][k]);
+  // Spelling fixes for values an earlier seed added: [marker, [[list, old, new], ...]]. Run once per collection.
+  const PICK_FIXES = [['fix:v3-era', [['era', 'V( 1970s-1980s)', 'V (1970s-1980s)'], ['era', 'II (1900-1920s)', 'II (1900s-1920s)']]]];
   function listKey(list, value) { return list + ':' + String(value || '').trim().toLowerCase(); }
   function listValues(data, list) {
     const pre = list + ':';
@@ -137,7 +144,20 @@
       }
       have.add(marker); lists.push({ id: marker, updatedAt: 1 }); changed = true;
     }
-    return changed ? Object.assign({}, data, { lists }) : data;
+    let items = data.items;
+    for (const [marker, fixes] of PICK_FIXES) {
+      if (have.has(marker)) continue;
+      for (const [list, from, to] of fixes) {
+        const oldId = listKey(list, from), k = lists.findIndex(r => r.id === oldId);
+        // Only replace the untouched seed entry (updatedAt 1); a tombstone at 2 still loses to any real edit.
+        if (k >= 0 && !lists[k].deleted && (lists[k].updatedAt || 0) <= 1) lists[k] = { id: oldId, deleted: true, updatedAt: 2 };
+        const newId = listKey(list, to);
+        if (!have.has(newId)) { have.add(newId); lists.push({ id: newId, list, value: to, updatedAt: 1 }); }
+        if (items && items.some(i => !i.deleted && i[list] === from)) items = items.map(i => !i.deleted && i[list] === from ? Object.assign({}, i, { [list]: to, updatedAt: Date.now() }) : i);
+      }
+      have.add(marker); lists.push({ id: marker, updatedAt: 1 }); changed = true;
+    }
+    return changed ? Object.assign({}, data, { lists, items }) : data;
   }
   // Values used in records but missing from a list (for "add values already in use").
   function valuesNotOnList(data, list) {
@@ -291,16 +311,19 @@
   function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
   const SYNONYMS = {
     name: ['name', 'model', 'description', 'title', 'item'], type: ['type', 'category', 'kind'],
-    manufacturer: ['manufacturer', 'maker', 'brand', 'make'], productCode: ['productcode', 'code', 'catalogue', 'catalog', 'catno', 'catalognumber', 'cataloguenumber', 'sku', 'partnumber', 'stocknumber'],
-    railroad: ['railroadrailway', 'railroad', 'railway', 'road', 'company'], scale: ['scale', 'gauge'], era: ['era', 'period'], livery: ['livery', 'paintscheme', 'paint'],
+    manufacturer: ['manufacturer', 'maker', 'brand', 'make'], productCode: ['productcode', 'catalogitemnumber', 'itemnumber', 'code', 'catalogue', 'catalog', 'catno', 'catalognumber', 'cataloguenumber', 'sku', 'partnumber', 'stocknumber'],
+    railroad: ['railroadrailway', 'railroad', 'railway', 'roadname', 'road', 'company'], scale: ['scale', 'gauge'], era: ['era', 'period'], livery: ['livery', 'paintscheme', 'paint'],
     condition: ['condition'], quantity: ['quantity', 'qty', 'count'], purchaseDate: ['purchasedate', 'dateacquired', 'dateofpurchase', 'bought'],
     purchasePrice: ['purchaseprice', 'pricepaid', 'paid', 'cost'], currentValue: ['currentvalue', 'value', 'marketvalue'], replacementValue: ['replacementvalue', 'insurancevalue'],
-    vendor: ['vendor', 'retailer', 'shop', 'store', 'supplier', 'boughtfrom'], location: ['location', 'storage', 'box', 'storagebox'],
+    vendor: ['vendor', 'sellerstore', 'seller', 'retailer', 'shop', 'store', 'supplier', 'boughtfrom'], location: ['location', 'storagelocation', 'storage', 'box', 'storagebox'],
     dccAddress: ['dccaddress', 'address', 'loco address', 'locoaddress'], decoder: ['decoder', 'decoderbrand', 'dccmanufacturer'], decoderType: ['decodertype'], decoderVersion: ['decoderversion', 'decoderversionno', 'decoderversion#', 'firmware'], cvs: ['cvs', 'cv', 'cvsettings'],
     serviceIntervalMonths: ['serviceintervalmonths', 'serviceinterval', 'serviceevery'], lastServiced: ['lastserviced', 'lastservice', 'serviced'], notes: ['notes', 'note', 'comments', 'remarks'],
     cost: ['costeach', 'cost', 'price', 'unitprice', 'unitcost'], deposit: ['depositpaid', 'deposit'], dateOrdered: ['dateordered', 'ordered', 'orderdate'],
     expectedDelivery: ['expecteddelivery', 'expected', 'eta', 'delivery', 'duedate', 'expecteddate'], status: ['status'], url: ['websitelink', 'website', 'url', 'link'],
-    price: ['price', 'cost', 'rrp'], priority: ['priority']
+    price: ['price', 'cost', 'rrp'], priority: ['priority'],
+    assetId: ['assetid', 'asset', 'inventoryid'], upc: ['upcbarcode', 'upcean', 'upc', 'ean', 'barcode'], productLine: ['productline', 'line', 'series'],
+    roadNumber: ['roadnumber', 'roadno', 'carnumber', 'unitnumber'], power: ['power', 'powertype', 'motivepower'], locoType: ['locomotivetype', 'locotype'],
+    carClass: ['carclass', 'class'], dccSound: ['dccsound', 'dcc', 'dccstatus', 'control']
   };
 
   function normalizeDateInput(s) {
@@ -357,7 +380,7 @@
     return {
       id: uid(), updatedAt: Date.now(), name: p.name || '', type: p.type || '', manufacturer: p.manufacturer || '', productCode: p.productCode || '',
       scale: p.scale || '', quantity: qty(p), purchaseDate: today, purchasePrice: num(p.cost), replacementValue: num(p.cost),
-      vendor: p.vendor || '', notes: p.notes || '', photos: []
+      productLine: p.productLine || '', upc: p.upc || '', vendor: p.vendor || '', notes: p.notes || '', photos: []
     };
   }
 
@@ -397,19 +420,25 @@
     return [...m.values()].sort((a, b) => a.location.localeCompare(b.location, undefined, { numeric: true }));
   }
 
+  /* ---------- UPC / EAN barcodes (v3.7) ---------- */
+  // Digits only, leading zeros dropped, so a UPC-A read as EAN-13 ("0" + 12 digits) still matches.
+  function normBarcode(s) { return String(s || '').replace(/\D/g, '').replace(/^0+/, ''); }
+  function looksLikeBarcode(s) { s = String(s || '').trim(); return /^\d{8,14}$/.test(s); }
+  function sameBarcode(a, b) { const x = normBarcode(a); return x.length >= 6 && x === normBarcode(b); }
+
   /* ---------- "Do I own this?" shop search (v3.5) ---------- */
   // Ignores spaces, dashes and case, so "AT-1234", "at 1234" and "AT1234" all match.
   function ownSearch(data, q, limit) {
     const tokens = String(q || '').split(/\s+/).map(norm).filter(Boolean), whole = norm(q);
     if (!whole) return { items: [], preorders: [], wishlist: [] };
-    const fieldsFor = { items: ['name', 'manufacturer', 'productCode', 'railroad', 'livery', 'scale', 'era', 'type', 'notes'], preorders: ['name', 'manufacturer', 'productCode', 'scale', 'type', 'vendor', 'notes'], wishlist: ['name', 'manufacturer', 'productCode', 'scale', 'type', 'vendor', 'notes'] };
+    const fieldsFor = { items: ['name', 'manufacturer', 'productLine', 'productCode', 'railroad', 'roadNumber', 'livery', 'scale', 'era', 'type', 'locoType', 'carClass', 'assetId', 'notes'], preorders: ['name', 'manufacturer', 'productLine', 'productCode', 'scale', 'type', 'vendor', 'notes'], wishlist: ['name', 'manufacturer', 'productLine', 'productCode', 'scale', 'type', 'vendor', 'notes'] };
     const out = {};
     for (const t of ['items', 'preorders', 'wishlist']) {
       const hits = [];
       for (const r of live(data && data[t])) {
         const code = norm(r.productCode), hay = fieldsFor[t].map(k => norm(r[k])).join(' ');
         let score = 0;
-        if (code && code === whole) score = 4;
+        if ((code && code === whole) || sameBarcode(r.upc, q)) score = 4;
         else if (code && whole.length >= 3 && code.includes(whole)) score = 3;
         else if (tokens.every(tk => hay.includes(tk))) score = 2;
         else if (whole.length >= 3 && hay.replace(/ /g, '').includes(whole)) score = 1;
@@ -422,12 +451,13 @@
   }
 
   return {
-    TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
+    TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
     insuranceReport, summaryBy, preorderSummary, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
-    LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch
+    LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,
+    normBarcode, looksLikeBarcode, sameBarcode
   };
 });
