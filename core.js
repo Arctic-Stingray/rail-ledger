@@ -420,6 +420,51 @@
     return [...m.values()].sort((a, b) => a.location.localeCompare(b.location, undefined, { numeric: true }));
   }
 
+  /* ---------- Custom report (v3.9): pick any model columns ---------- */
+  const MONEY_KEYS = new Set(['purchasePrice', 'currentValue', 'replacementValue', 'totalPaid', 'totalValue', 'totalReplacement']);
+  const CUSTOM_COLUMNS = ITEM_COLUMNS.map(([key, label]) => [key, label]).concat([
+    ['totalPaid', 'Total paid (price × qty)'], ['totalValue', 'Total current value (× qty)'], ['totalReplacement', 'Total replacement (× qty)'], ['nextService', 'Next service due']
+  ]);
+  const CUSTOM_DEFAULT = ['name', 'manufacturer', 'productCode', 'railroad', 'roadNumber', 'quantity', 'purchasePrice', 'location'];
+  function columnKind(key) { return MONEY_KEYS.has(key) ? 'money' : (key === 'quantity' || key === 'serviceIntervalMonths') ? 'number' : 'text'; }
+  function customValue(i, key, today) {
+    const q = qty(i);
+    switch (key) {
+      case 'quantity': return q;
+      case 'totalPaid': return num(i.purchasePrice) * q;
+      case 'totalValue': return (num(i.currentValue) || num(i.purchasePrice)) * q;
+      case 'totalReplacement': return (num(i.replacementValue) || num(i.currentValue) || num(i.purchasePrice)) * q;
+      case 'nextService': { const d = serviceDue(i, today); return d && d.due ? d.due : ''; }
+      case 'cvs': return cvsToText(i.cvs).replace(/\n/g, '; ');
+    }
+    const v = i[key];
+    if (columnKind(key) !== 'text') return v === '' || v == null ? '' : num(v);
+    return v == null ? '' : String(v);
+  }
+  // opts: { q, type, scale, location, sort, dir ('asc'|'desc'), today }
+  function customReport(items, keys, opts) {
+    opts = opts || {};
+    const known = new Map(CUSTOM_COLUMNS);
+    const cols = (keys || []).filter(k => known.has(k)).map(k => ({ key: k, label: known.get(k), kind: columnKind(k) }));
+    const tokens = String(opts.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const list = live(items).filter(i => (!opts.type || i.type === opts.type) && (!opts.scale || i.scale === opts.scale) && (!opts.location || sameLocation(i.location, opts.location)) &&
+      (!tokens.length || (hay => tokens.every(t => hay.includes(t)))(CUSTOM_COLUMNS.map(([k]) => customValue(i, k, opts.today)).join(' ').toLowerCase())));
+    const sk = known.has(opts.sort) ? opts.sort : 'name', dir = opts.dir === 'desc' ? -1 : 1;
+    const rows = list.map(i => ({ item: i, cells: cols.map(c => customValue(i, c.key, opts.today)), sortVal: customValue(i, sk, opts.today) }));
+    rows.sort((a, b) => {
+      const x = a.sortVal, y = b.sortVal, xe = x === '' || x == null, ye = y === '' || y == null;
+      if (xe || ye) return xe && ye ? 0 : xe ? 1 : -1; // blanks last either way
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
+      return c * dir || String(a.item.name || '').localeCompare(String(b.item.name || ''));
+    });
+    const totals = {};
+    for (const c of cols) if (c.kind !== 'text' && c.key !== 'serviceIntervalMonths') totals[c.key] = rows.reduce((sum, r) => sum + (typeof r.cells[cols.indexOf(c)] === 'number' ? r.cells[cols.indexOf(c)] : 0), 0);
+    return { cols, rows: rows.map(r => ({ item: r.item, cells: r.cells })), totals, sort: sk, dir: dir < 0 ? 'desc' : 'asc' };
+  }
+  function customReportCSV(rep) {
+    return toCSV([rep.cols.map(c => c.label)].concat(rep.rows.map(r => r.cells.map(v => typeof v === 'number' ? (Math.round(v * 100) / 100) : v))));
+  }
+
   /* ---------- Asset IDs (v3.8): INV-00001, INV-00002, ... ---------- */
   // Every live model gets one. New models (and any without one) take the next number above the highest ever used,
   // deleted models included, so a number is never reused. If two devices hand out the same number while offline,
@@ -484,6 +529,7 @@
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
     LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,
-    normBarcode, looksLikeBarcode, sameBarcode, fmtAssetId, assignAssetIds, withAssetIds
+    normBarcode, looksLikeBarcode, sameBarcode, fmtAssetId, assignAssetIds, withAssetIds,
+    CUSTOM_COLUMNS, CUSTOM_DEFAULT, customReport, customReportCSV
   };
 });

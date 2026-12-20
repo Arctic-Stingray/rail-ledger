@@ -333,3 +333,21 @@ test('3.8: two devices that hand out the same number offline get the same repair
   assert.equal(id(onMac, 'm1'), 'INV-00007');
   assert.equal(C.stableStringify(onMac), C.stableStringify(onIpad));
 });
+
+test('3.9: custom report picks columns, filters, sorts and totals money', () => {
+  const items = [
+    { id: 'a', name: 'GP35', manufacturer: 'Kato', type: 'Locomotive', scale: 'HO', quantity: 2, purchasePrice: 100, location: 'Box 1' },
+    { id: 'b', name: 'Hopper', manufacturer: 'Bowser', type: 'Freight car', scale: 'HO', purchasePrice: 25.5, location: 'Box 2' },
+    { id: 'c', name: 'Caboose', manufacturer: 'Atlas', type: 'Caboose / Brake van', scale: 'N' },
+    { id: 'd', name: 'Gone', deleted: true, purchasePrice: 999 }
+  ];
+  const r = C.customReport(items, ['name', 'quantity', 'purchasePrice', 'totalPaid', 'bogus'], { sort: 'totalPaid', dir: 'desc', today: '2026-12-20' });
+  assert.deepEqual(r.cols.map(c => c.key), ['name', 'quantity', 'purchasePrice', 'totalPaid']);
+  assert.deepEqual(r.rows.map(x => x.item.id), ['a', 'b', 'c']);       // blank price sorts last
+  assert.deepEqual(r.rows[0].cells, ['GP35', 2, 100, 200]);
+  assert.equal(r.totals.totalPaid, 225.5); assert.equal(r.totals.quantity, 4); assert.equal(r.totals.purchasePrice, 125.5);
+  assert.equal(C.customReport(items, ['name'], { scale: 'HO', q: 'bowser' }).rows.length, 1);
+  assert.equal(C.customReport(items, ['name'], { location: 'box 1' }).rows[0].item.id, 'a');
+  const csv = C.customReportCSV(r);
+  assert.ok(csv.startsWith('Name,Quantity,Purchase price,Total paid (price × qty)\r\nGP35,2,100,200\r\n'));
+});

@@ -582,9 +582,11 @@
 
   /* ---------------- reports ---------------- */
   function viewReports() {
-    const tabs = [['insurance', 'Insurance valuation'], ['summary', 'Collection summary'], ['orders', 'Pre-orders']];
+    const tabs = [['insurance', 'Insurance valuation'], ['summary', 'Collection summary'], ['orders', 'Pre-orders'], ['custom', 'Custom report']];
     let body = '';
-    if (ui.report === 'insurance') {
+    if (ui.report === 'custom') {
+      body = viewCustomReport();
+    } else if (ui.report === 'insurance') {
       const r = C.insuranceReport(data.items, settings.highValue);
       body = '<h2>Insurance valuation <span class="muted" style="font-size:.9rem">as of ' + esc(today()) + '</span></h2><div class="stats"><div class="stat"><b>' + r.records + '</b><span>Records (' + r.units + ' units)</span></div><div class="stat"><b>' + money(r.paid) + '</b><span>Total paid</span></div><div class="stat"><b>' + money(r.value) + '</b><span>Current value</span></div><div class="stat"><b>' + money(r.replacement) + '</b><span>Replacement value</span></div></div>' +
         '<h3 class="section">High-value items (replacement ≥ ' + money(settings.highValue) + ' each)</h3>' + (r.high.length ? '<div class="tablewrap"><table><tr><th>Model</th><th class="num">Qty</th><th class="num">Replacement each</th><th class="num">Total</th></tr>' + r.high.map(x => '<tr><td>' + esc(x.item.name) + '<div class="muted">' + esc([x.item.manufacturer, x.item.productCode].filter(Boolean).join(' · ')) + '</div></td><td class="num">' + x.qty + '</td><td class="num">' + money(x.unitReplacement) + '</td><td class="num">' + money(x.replacement) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">None above the threshold. You can change it in Settings.</p>') +
@@ -598,6 +600,50 @@
         (open.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Vendor</th><th>Ordered</th><th>Expected</th><th class="num">Total</th></tr>' + open.map(p => '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.vendor) + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + esc(p.expectedDelivery) + '</td><td class="num">' + money(C.num(p.cost) * C.qty(p)) + '</td></tr>').join('') + '</table></div>' : '<p class="muted">No open pre-orders.</p>');
     }
     return '<div class="toolbar">' + tabs.map(t => '<button class="btn small' + (ui.report === t[0] ? ' primary' : '') + '" data-action="set-report" data-report="' + t[0] + '">' + t[1] + '</button>').join('') + '<span class="spacer"></span><button class="btn small" data-action="print">🖨 Print / save PDF</button></div>' + body;
+  }
+
+  /* ---------------- custom report (v3.9) ---------------- */
+  // The chosen columns and sort are remembered on this device; the filters reset each visit.
+  function crSettings() {
+    const c = settings.customReport || {};
+    const known = new Set(C.CUSTOM_COLUMNS.map(x => x[0]));
+    const cols = Array.isArray(c.cols) ? c.cols.filter(k => known.has(k)) : C.CUSTOM_DEFAULT.slice();
+    return { cols, sort: known.has(c.sort) ? c.sort : 'name', dir: c.dir === 'desc' ? 'desc' : 'asc' };
+  }
+  function saveCr(patch) { settings.customReport = Object.assign(crSettings(), patch); saveSettings(); }
+  function crFilters() { return ui.cr || (ui.cr = { q: '', type: '', scale: '', location: '' }); }
+  function crData() {
+    const cr = crSettings(), f = crFilters();
+    // columns keep the order of the list, so the report reads like the model form
+    const cols = C.CUSTOM_COLUMNS.map(x => x[0]).filter(k => cr.cols.includes(k));
+    return C.customReport(data.items, cols, { q: f.q, type: f.type, scale: f.scale, location: f.location, sort: cr.sort, dir: cr.dir, today: today() });
+  }
+  function viewCustomReport() {
+    const cr = crSettings(), f = crFilters(), all = C.live(data.items);
+    const sel = (k, label, vals) => '<select data-cr="' + k + '" aria-label="' + label + '"><option value="">All ' + label.toLowerCase() + '</option>' + vals.map(v => '<option' + (v === f[k] ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>';
+    const boxes = C.CUSTOM_COLUMNS.map(([k, label]) => '<li><label class="inline"><input type="checkbox" data-crcol="' + k + '"' + (cr.cols.includes(k) ? ' checked' : '') + '> ' + esc(label) + '</label></li>').join('');
+    return '<div class="noprint crpanel"><details open id="crcols"><summary><b>Columns</b> <span class="muted" id="crcount"></span></summary>' +
+      '<div class="row" style="margin:8px 0"><button class="btn small" data-action="cr-all">Select all</button><button class="btn small" data-action="cr-none">Clear</button><button class="btn small" data-action="cr-default">Reset to default</button></div>' +
+      '<ul class="crcols">' + boxes + '</ul></details>' +
+      '<div class="crfilters"><input type="search" id="crq" placeholder="Filter: name, code, road…" value="' + esc(f.q) + '" aria-label="Filter models" autocomplete="off">' +
+      sel('type', 'Types', uniq(all.map(i => i.type))) + sel('scale', 'Scales', uniq(all.map(i => i.scale))) + sel('location', 'Locations', uniq(all.map(i => i.location))) +
+      '<span class="spacer"></span><button class="btn small" data-action="cr-csv">⬇︎ Export CSV</button></div>' +
+      '<p class="muted">Tap a column heading to sort by it; tap again to reverse. With many columns, choose Landscape in the print window.</p></div>' +
+      '<div id="crbody"></div>';
+  }
+  function renderCustom() {
+    const box = $('#crbody'); if (!box) return;
+    const r = crData(), cnt = $('#crcount');
+    if (cnt) cnt.textContent = '(' + r.cols.length + ' of ' + C.CUSTOM_COLUMNS.length + ' chosen)';
+    if (!r.cols.length) { box.innerHTML = '<div class="empty">Tick at least one column above.</div>'; return; }
+    const units = r.rows.reduce((n, x) => n + C.qty(x.item), 0);
+    const cell = (c, v) => c.kind === 'money' ? (v === '' ? '' : money(v)) : esc(v);
+    const head = r.cols.map(c => '<th class="' + (c.kind !== 'text' ? 'num ' : '') + 'sortable" data-action="cr-sort" data-key="' + c.key + '">' + esc(c.label) + (r.sort === c.key ? (r.dir === 'desc' ? ' ▼' : ' ▲') : '') + '</th>').join('');
+    const NW = ['assetId', 'productCode', 'upc', 'roadNumber', 'purchaseDate', 'lastServiced', 'nextService'];
+    const body = r.rows.map(x => '<tr>' + r.cols.map((c, k) => '<td' + (c.kind !== 'text' ? ' class="num"' : NW.includes(c.key) ? ' class="nw"' : '') + '>' + cell(c, x.cells[k]) + '</td>').join('') + '</tr>').join('');
+    const foot = Object.keys(r.totals).length ? '<tr class="totals">' + r.cols.map((c, k) => '<td' + (c.kind !== 'text' ? ' class="num"' : '') + '>' + (c.key in r.totals ? (c.kind === 'money' ? money(r.totals[c.key]) : String(r.totals[c.key])) : (k === 0 ? 'Total' : '')) + '</td>').join('') + '</tr>' : '';
+    box.innerHTML = '<h2>Custom report <span class="muted" style="font-size:.9rem">' + r.rows.length + ' model' + (r.rows.length === 1 ? '' : 's') + (units !== r.rows.length ? ', ' + units + ' units' : '') + ' · ' + esc(today()) + '</span></h2>' +
+      (r.rows.length ? '<div class="tablewrap"><table class="crtable"><tr>' + head + '</tr>' + body + foot + '</table></div>' : '<div class="empty">No models match these filters.</div>');
   }
 
   /* ---------------- settings ---------------- */
@@ -864,6 +910,7 @@
     $('#main').innerHTML = html;
     if (ui.view === 'collection') renderResults();
     if (ui.view === 'shop') renderShop();
+    if (ui.view === 'reports' && ui.report === 'custom') renderCustom();
     if (ui.view === 'labels') renderLabelList();
     renderChip();
   }
@@ -915,6 +962,11 @@
     'delete-wish'(el) { const w = find('wishlist', el.dataset.id); if (w && confirm('Remove “' + w.name + '” from the wish list?')) { remove('wishlist', w.id); render(); } },
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
+    'cr-sort'(el) { const cr = crSettings(), k = el.dataset.key; saveCr({ sort: k, dir: cr.sort === k && cr.dir === 'asc' ? 'desc' : 'asc' }); renderCustom(); },
+    'cr-all'() { saveCr({ cols: C.CUSTOM_COLUMNS.map(x => x[0]) }); $$('[data-crcol]').forEach(b => { b.checked = true; }); renderCustom(); },
+    'cr-none'() { saveCr({ cols: [] }); $$('[data-crcol]').forEach(b => { b.checked = false; }); renderCustom(); },
+    'cr-default'() { saveCr({ cols: C.CUSTOM_DEFAULT.slice() }); $$('[data-crcol]').forEach(b => { b.checked = C.CUSTOM_DEFAULT.includes(b.dataset.crcol); }); renderCustom(); },
+    'cr-csv'() { const r = crData(); if (!r.cols.length) return toast('Tick at least one column first.'); download('rail-ledger-custom-report-' + today() + '.csv', C.customReportCSV(r)); },
     print() { window.print(); },
     'sync-now'() { sync(true); checkForUpdate(); },
     'check-update'() { checkForUpdate(); toast('Checking for a new version…'); },
@@ -971,6 +1023,7 @@
   document.addEventListener('input', e => {
     onFilter(e);
     if (e.target.id === 'shopq') { ui.shopq = e.target.value; renderShop(); return; }
+    if (e.target.id === 'crq') { crFilters().q = e.target.value; renderCustom(); return; }
     if (e.target.matches && e.target.matches('[data-lblq]')) { ui.labels.q = e.target.value; renderLabelList(); return; }
     if (e.target.id === 'pickfilter') { manageList(e.target.dataset.list, e.target.value); return; }
     const form = e.target.closest && e.target.closest('form[data-form]');
@@ -984,6 +1037,8 @@
     if (e.target.dataset && e.target.dataset.lbl) { const set = ui.labels.sel[e.target.dataset.lbl]; if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value); renderLabelSide(); return; }
     if (e.target.matches && e.target.matches('[data-lbloutline]')) { ui.labels.outline = e.target.checked; return; }
     if (e.target.name === 'type' && e.target.form) { applyTypeShows(e.target.form); return; }
+    if (e.target.dataset && e.target.dataset.cr) { crFilters()[e.target.dataset.cr] = e.target.value; renderCustom(); return; }
+    if (e.target.dataset && e.target.dataset.crcol) { const cols = new Set(crSettings().cols); if (e.target.checked) cols.add(e.target.dataset.crcol); else cols.delete(e.target.dataset.crcol); saveCr({ cols: [...cols] }); renderCustom(); return; }
     if (e.target.dataset && e.target.dataset.pick) {
       const box = e.target.nextElementSibling;
       if (e.target.value === ADD_NEW) { box.hidden = false; $('input', box).focus(); }

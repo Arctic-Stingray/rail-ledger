@@ -167,3 +167,17 @@ label.inline input { width: auto; min-height: 0; }
 .checklist li { display: flex; align-items: center; gap: 4px; padding-right: 8px; } .checklist li label { flex: 1; min-width: 0; }
 .grid > [hidden] { display: none; }
 .assetid { padding: 9px 0; font-weight: 600; }
+
+/* custom report (v3.9) */
+.crpanel details { background: var(--card, #fff); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.crpanel summary { cursor: pointer; }
+.crcols { list-style: none; margin: 0; padding: 0; columns: 3 200px; column-gap: 16px; }
+.crcols li { break-inside: avoid; padding: 2px 0; }
+.crcols label { color: var(--ink); margin: 0; font-size: .95rem; }
+.crfilters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.crfilters input[type=search] { flex: 1 1 220px; min-width: 160px; }
+.crtable th.sortable { cursor: pointer; user-select: none; }
+.crtable tr.totals td { font-weight: 700; border-top: 2px solid var(--line); }
+@media print { .crtable { font-size: 9pt; } .crtable th, .crtable td { padding: 3px 5px; } }
+.crfilters select { width: auto; flex: 0 1 190px; }
+.crtable td.num, .crtable td.nw { white-space: nowrap; }
