@@ -244,6 +244,24 @@
     return Object.assign(base, { diff, status: w >= low - 1e-9 && w <= high + 1e-9 ? 'ok' : w < low ? 'light' : 'heavy' });
   }
 
+  /* ---------- install helper (v3.16) ---------- */
+  // Works out which device and browser the page is open in, to show the right install steps.
+  // device: 'ipad' | 'iphone' | 'mac' | 'other'; browser: 'safari' | 'chrome' | 'edge' | 'firefox' | 'other'
+  function detectDevice(ua, maxTouchPoints) {
+    ua = String(ua || '');
+    const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && (maxTouchPoints || 0) > 1); // iPadOS asks for the desktop site
+    const device = ipad ? 'ipad' : /iPhone|iPod/.test(ua) ? 'iphone' : /Macintosh|Mac OS X/.test(ua) ? 'mac' : 'other';
+    let browser = 'other';
+    if (/Edg(A|iOS)?\//.test(ua)) browser = 'edge';
+    else if (/CriOS|Chrome\//.test(ua)) browser = 'chrome';
+    else if (/FxiOS|Firefox\//.test(ua)) browser = 'firefox';
+    else if (/Safari\//.test(ua) && /Version\//.test(ua)) browser = 'safari';
+    return { device, browser };
+  }
+  function appUrl(href) { // the address to install from, without index.html, query or #hash
+    try { const u = new URL(href); return u.origin + u.pathname.replace(/index\.html$/, ''); } catch (e) { return ''; }
+  }
+
   /* ---------- maintenance ---------- */
   // v3.12 service checklist. loco: only for locomotives / multiple units; car: only for cars. Keys are stored on each service entry, so never rename a key.
   const SERVICE_TASKS = [
@@ -652,7 +670,7 @@
   return {
     TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,

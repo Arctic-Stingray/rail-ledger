@@ -546,6 +546,56 @@
     upsert('items', rec); dlg.close(); render(); toast('Saved');
   }
 
+  /* ---------------- install helper (v3.16) ---------------- */
+  // Chrome and Edge can install with one click (beforeinstallprompt). Safari on Mac, iPad and iPhone cannot be
+  // installed by a web page (Apple does not allow it), so those get the 2-3 steps for that device.
+  let installPrompt = null;
+  const DEV = C.detectDevice(navigator.userAgent, navigator.maxTouchPoints);
+  const APP_URL = C.appUrl(location.href);
+  const DEV_NAME = { mac: 'Mac', ipad: 'iPad', iphone: 'iPhone' };
+  function addDaysStr(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return C.todayStr(x.getTime()); }
+  function isInstalled() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; refreshInstall(); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; toast('Rail Ledger is installed. Open it from your Dock or apps.'); refreshInstall(); });
+  const SHARE_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-label="Share button"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H5v11h14V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+  function installSteps(dev) {
+    const here = dev === DEV.device, b = here ? DEV.browser : 'safari';
+    const signIn = '<li>Open Rail Ledger from its new icon and go to <b>Settings ▸ Sign in with Google</b>. On the “Google hasn’t verified this app” screen, choose <b>Advanced</b>, then <b>Go to Rail Ledger</b>, and allow Drive access. Your collection then downloads from Drive.</li>';
+    if (dev === 'mac') {
+      if (here && installPrompt) return '<p><button class="btn primary big" data-action="install-now">⬇️ Install Rail Ledger on this Mac</button></p><p class="muted">One click. It then opens from the Dock or Launchpad like any app.</p><ol>' + signIn + '</ol>';
+      if (here && (b === 'chrome' || b === 'edge')) return '<ol><li>Click the install icon <span class="kbd">⊕ 🖥</span> at the right end of the address bar, then <b>Install</b>.</li><li>No icon? ' + (b === 'edge' ? 'Use the <b>⋯</b> menu ▸ <b>Apps ▸ Install this site as an app</b>.' : 'Use the <b>⋮</b> menu ▸ <b>Cast, save and share ▸ Install page as app</b>.') + '</li>' + signIn + '</ol>';
+      if (here && b === 'firefox') return '<p class="warn">Firefox cannot install web apps. Open the address above in <b>Safari</b> or <b>Chrome</b> instead.</p>';
+      return '<ol>' + (here ? '' : '<li>On the Mac, open the address above in <b>Safari</b>.</li>') + '<li>In the menu bar at the top of the screen, choose <b>File ▸ Add to Dock…</b></li><li>Click <b>Add</b>. Rail Ledger now opens from the Dock and Launchpad.</li>' + signIn + '</ol><p class="muted">Needs macOS Sonoma (14) or newer. In Chrome or Edge, an Install button appears here instead.</p>';
+    }
+    const where = dev === 'ipad' ? 'at the top right, next to the address bar' : 'at the bottom of the screen';
+    return '<ol>' + (here && b === 'safari' ? '' : '<li>On the ' + DEV_NAME[dev] + ', open the address in <b>Safari</b>: point the camera at the QR code above and tap the link, or open the link you sent yourself.</li>') +
+      '<li>Tap the <b>Share</b> button ' + SHARE_ICON + ' ' + where + '. If you don’t see it, tap <b>•••</b> first.</li>' +
+      '<li>Scroll down, tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>' + signIn + '</ol>' +
+      '<p class="muted">The installed app keeps its own sign-in, separate from Safari, which is why you sign in once more inside it. Installing also stops Safari from clearing the app’s data after weeks without use.</p>';
+  }
+  function installPanel() {
+    const dev = ui.installFor || (DEV.device === 'other' ? 'mac' : DEV.device);
+    const tab = d => '<button class="btn small' + (d === dev ? ' primary' : '') + '" data-action="install-for" data-dev="' + d + '">' + DEV_NAME[d] + (d === DEV.device ? ' (this device)' : '') + '</button>';
+    let qr = ''; try { qr = qrSvg(APP_URL); } catch (e) { /* QR library missing: link only */ }
+    return '<div class="installpanel"><div class="installlink"><div class="qr">' + qr + '</div><div><p style="margin-top:0">App address:<br><a href="' + esc(APP_URL) + '" target="_blank" rel="noopener"><b>' + esc(APP_URL) + '</b></a></p>' +
+      '<div class="row"><button class="btn small" data-action="install-copy">📋 Copy link</button><button class="btn small" data-action="install-share">✉️ Send link</button></div>' +
+      '<p class="muted">To set up an iPad or iPhone, scan the QR code with its camera, or send yourself the link.</p></div></div>' +
+      '<p style="margin-bottom:4px"><b>Steps for:</b></p><div class="row">' + ['mac', 'ipad', 'iphone'].map(tab).join('') + '</div><div class="installsteps">' + installSteps(dev) + '</div></div>';
+  }
+  function installBanner() {
+    if (isInstalled() || DEV.device === 'other' || ui.view === 'settings') return '';
+    const h = settings.installHidden; if (h === 'never' || (h && h >= today())) return '';
+    return '<div class="remind installbar" role="region" aria-label="Install"><div class="remind-h"><b>📲 Install Rail Ledger on this ' + DEV_NAME[DEV.device] + '</b><span class="spacer"></span>' +
+      (installPrompt ? '<button class="btn small primary" data-action="install-now">Install</button>' : '<button class="btn small primary" data-action="install-how">Show me how</button>') +
+      '<button class="btn small" data-action="install-hide" data-days="30">Not now</button><button class="btn small" data-action="install-hide" data-days="never">Don’t show again</button></div>' +
+      '<p class="muted" style="margin:4px 0 0">You’re using Rail Ledger in a browser tab. Installed, it opens from its own icon, works offline and keeps its data safer.</p></div>';
+  }
+  function refreshInstall() {
+    const box = dlg.open && $('.installpanel', dlg);
+    if (box) box.outerHTML = installPanel();
+    if (ui.view === 'settings' || $('.installbar')) render();
+  }
+
   /* ---------------- pre-orders ---------------- */
   function remindDays() { const n = Math.floor(C.num(settings.poRemindDays)); return n >= 0 ? Math.min(n, 365) : 7; }
   function reminderBanner() {
@@ -757,7 +807,8 @@
       '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
       '<h3 class="section">Car weight table (NMRA)</h3><p class="muted">Recommended weight = starting weight + weight per inch of car body length. Source: ' + linkTag(C.NMRA_WEIGHT.url, C.NMRA_WEIGHT.source) + '.</p><form data-form="weighttol" class="grid"><div><label for="f_weightTolPct">Allowed range ± (percent)</label><input id="f_weightTolPct" name="weightTolPct" type="number" min="0" max="50" step="0.1" inputmode="decimal" value="' + esc(C.weightTol(settings.weightTolPct)) + '"></div><div class="row" style="align-items:flex-end"><button class="btn" type="submit">Save</button><button class="btn" type="button" data-action="weighttol-reset">Reset to default (' + C.WEIGHT_TOL_DEFAULT + '%)</button></div></form><p class="muted">A car whose actual weight is within this percent of the recommended weight shows in green. The NMRA gives no tolerance, so this is your own choice. It is saved on this device.</p><div class="tablewrap"><table><tr><th>Scale</th><th class="num">Starting weight</th><th class="num">Plus per inch</th><th class="num">Example: 6 in car</th></tr>' + C.NMRA_WEIGHT.scales.map(r => '<tr><td>' + esc(r.scale) + '</td><td class="num">' + r.initial + ' oz</td><td class="num">' + r.perInch + ' oz</td><td class="num">' + C.recommendedWeight(r.scale, 6) + ' oz</td></tr>').join('') + '</table></div>' +
       '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b> <button class="btn small" data-action="check-update">Check for updates</button></p><p class="muted">The app checks for a new version every minute while it is open, and when you tap Sync.</p>' +
-      '<h3 class="section">Install on your devices</h3><p class="muted">Mac (Safari): File ▸ Add to Dock. Mac (Chrome/Edge): install icon in the address bar. iPad (Safari): Share ▸ Add to Home Screen.</p>';
+      '<h3 class="section" id="install">Install on your devices</h3>' + (isInstalled() ? '<p><span class="tag wtok">✓ You are using the installed app on this device</span></p>' : '') + installPanel() +
+      (settings.installHidden ? '<p><button class="btn small" data-action="install-unhide">Show the install reminder again</button></p>' : '');
   }
 
   /* ---------------- QR labels, scanner, shop check (v3.5) ---------------- */
@@ -1001,7 +1052,7 @@
     const v = VIEWS.find(x => x[0] === ui.view) || VIEWS[0];
     $('#title').textContent = v[2];
     const html = { collection: viewCollection, preorders: viewPreorders, wishlist: viewWishlist, service: viewService, reports: viewReports, settings: viewSettings, shop: viewShop, labels: viewLabels }[ui.view]();
-    $('#main').innerHTML = reminderBanner() + html;
+    $('#main').innerHTML = installBanner() + reminderBanner() + html;
     if (ui.view === 'collection') renderResults();
     if (ui.view === 'shop') renderShop();
     if (ui.view === 'reports' && ui.report === 'custom') renderCustom();
@@ -1044,6 +1095,26 @@
     'photo-remove'(el) { if (!ui.draft) return; ui.draft.photos.splice(+el.dataset.idx, 1); $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); },
     'add-preorder'() { editPreorder(null); },
     'po-calendar'(el) { calendarExport(el.dataset.id || ''); },
+    'install-now'() {
+      if (!installPrompt) { toast('Use the steps shown to install.'); return; }
+      const p = installPrompt; installPrompt = null; p.prompt();
+      (p.userChoice || Promise.resolve({})).then(c => { if (c.outcome !== 'accepted') toast('Not installed. You can install any time from Settings.'); refreshInstall(); });
+    },
+    'install-how'() { openDialog('Install Rail Ledger', '<div class="dlg-body">' + installPanel() + '</div>', '<span class="spacer"></span><button class="btn primary" data-action="close-dlg">Done</button>'); },
+    'install-for'(el) { ui.installFor = el.dataset.dev; refreshInstall(); },
+    'install-copy'() {
+      const done = () => toast('Link copied'), fail = () => toast('Copy failed. The link is ' + APP_URL);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(APP_URL).then(done, fail); else fail();
+    },
+    'install-share'() {
+      if (navigator.share) { navigator.share({ title: 'Rail Ledger', text: 'Open this in Safari and add it to your Home Screen:', url: APP_URL }).catch(() => { }); return; }
+      location.href = 'mailto:?subject=' + encodeURIComponent('Rail Ledger app link') + '&body=' + encodeURIComponent('Open this on your iPad in Safari, then Share ▸ Add to Home Screen:\n' + APP_URL);
+    },
+    'install-hide'(el) {
+      const d = el.dataset.days; settings.installHidden = d === 'never' ? 'never' : addDaysStr(today(), 30);
+      saveSettings(); render(); toast(d === 'never' ? 'Hidden. You’ll find install steps in Settings.' : 'Hidden for 30 days. Install steps are in Settings.');
+    },
+    'install-unhide'() { settings.installHidden = ''; saveSettings(); render(); toast('Install reminder turned back on'); },
     'po-remind-hide'() { settings.poRemindHidden = today(); saveSettings(); render(); toast('Reminders hidden until tomorrow'); },
     'edit-preorder'(el) { editPreorder(el.dataset.id); },
     'delete-preorder'(el) { const p = find('preorders', el.dataset.id); if (p && confirm('Delete the pre-order for “' + p.name + '”?')) { remove('preorders', p.id); render(); } },

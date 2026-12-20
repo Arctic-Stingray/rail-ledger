@@ -1,16 +1,39 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.11. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.16. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
-Rail Ledger (version 3.11) keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
+Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
 ## Open, install and update the app
 
-The app lives at [arctic-stingray.github.io/rail-ledger](https://arctic-stingray.github.io/rail-ledger/). Install it on each device so it opens like a normal app and keeps its data.
+**App address: <https://arctic-stingray.github.io/rail-ledger/>**
 
-- **iPad (Safari):** open the address, tap **Share**, then **Add to Home Screen**. This matters on iPad, because Safari can clear data for sites that are not installed after a few weeks unused.
-- **Mac (Safari):** open the address, then choose **File ▸ Add to Dock**.
-- **Mac (Chrome or Edge):** click the install icon at the right end of the address bar.
+Open that address on each device, install it, then sign in. Use the installed app from then on, not a browser tab.
+
+**iPad**
+
+1. Open the address in **Safari** (other browsers on iPad cannot install it).
+2. Tap the **Share** button (a square with an up arrow). On newer iPads it may be inside the **•••** menu.
+3. Scroll down, tap **Add to Home Screen**, then **Add**.
+4. Open Rail Ledger from the new Home Screen icon. Installing matters on iPad: Safari can clear data for sites that are not installed after a few weeks unused.
+
+**Mac, Safari** (macOS Sonoma or later)
+
+1. Open the address in Safari.
+2. Choose **File ▸ Add to Dock**, then click **Add**.
+3. Open Rail Ledger from the Dock or Launchpad.
+
+**Mac, Chrome or Edge**
+
+1. Open the address.
+2. Click the install icon at the right end of the address bar (a monitor with a down arrow), then **Install**.
+3. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
+
+**First sign-in (on each device)**
+
+1. In the installed app, go to **Settings ▸ Sign in with Google** and choose your Google account.
+2. Google shows "Google hasn't verified this app". That is expected for this private app: tap **Advanced**, then **Go to Rail Ledger**.
+3. Allow Drive access. The app finds or creates the Drive folder **Rail Ledger Collection** and syncs.
 
 The menu on the left has eight sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Reports**, **Labels** and **Settings**. The status chip at the top right shows the sync state and has a **Sync** button.
 

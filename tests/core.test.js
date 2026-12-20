@@ -419,3 +419,18 @@ test('NMRA RP-20.1 car weight', () => {
   assert.deepEqual(r.rows[0].cells, [6, 4, -1]);
   assert.deepEqual(r.totals, {});
 });
+
+test('install helper: device and browser detection', () => {
+  const macSafari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+  const macChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const macEdge = macChrome + ' Edg/131.0.0.0';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
+  const ipadChrome = 'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1';
+  assert.deepEqual(C.detectDevice(macSafari, 0), { device: 'mac', browser: 'safari' });
+  assert.deepEqual(C.detectDevice(macSafari, 5), { device: 'ipad', browser: 'safari' });
+  assert.deepEqual(C.detectDevice(macChrome, 0), { device: 'mac', browser: 'chrome' });
+  assert.deepEqual(C.detectDevice(macEdge, 0), { device: 'mac', browser: 'edge' });
+  assert.deepEqual(C.detectDevice(iphone, 5), { device: 'iphone', browser: 'safari' });
+  assert.deepEqual(C.detectDevice(ipadChrome, 5), { device: 'ipad', browser: 'chrome' });
+  assert.equal(C.appUrl('https://arctic-stingray.github.io/rail-ledger/index.html?x=1#y'), 'https://arctic-stingray.github.io/rail-ledger/');
+});

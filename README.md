@@ -2,6 +2,8 @@
 
 A model railroad collection manager that runs on Mac and iPad as an installable web app and keeps its data in **your own Google Drive**.
 
+**How to use it:** see [GUIDE.md](GUIDE.md). **Open the app:** <https://arctic-stingray.github.io/rail-ledger/>
+
 **Included:** collection inventory with photos, DCC address and CV settings, service schedules with a checklist of common jobs (clean wheels, align couplers, lubricate gearbox and more), car length and weight with the NMRA RP-20.1 recommended weight, pre-order tracking (type, cost, quantity, vendor, date ordered, expected delivery, vendor link, status, deposits) with delivery reminders (a reminder panel in the app for orders arriving soon or past their date, and 📅 Add to Calendar files with alerts), wish list, duplicate-purchase warnings, reports (insurance valuation, collection summary, outstanding pre-orders), CSV import/export, full JSON backup, and family or club sharing through a shared Drive folder.
 
 It works offline. Edits are saved on the device first and synced to Drive when you are signed in.
@@ -43,10 +45,34 @@ The host only serves the app's code. Your collection data never goes there; it l
 
 ### 3. Install it
 
-- **Mac, Safari:** File ▸ Add to Dock. **Chrome/Edge:** use the install icon in the address bar.
-- **iPad, Safari:** Share ▸ Add to Home Screen. Installing matters on iPad: Safari can clear data from sites that are not installed after a few weeks unused.
+**App address: <https://arctic-stingray.github.io/rail-ledger/>**
 
-Open the app, go to **Settings ▸ Sign in with Google**, and approve access. It creates a Drive folder called **Rail Ledger Collection** containing `collection.json` and your photos.
+Open that address on each device, install it, then sign in. Use the installed app from then on, not a browser tab.
+
+**iPad**
+
+1. Open the address in **Safari** (other browsers on iPad cannot install it).
+2. Tap the **Share** button (a square with an up arrow). On newer iPads it may be inside the **•••** menu.
+3. Scroll down, tap **Add to Home Screen**, then **Add**.
+4. Open Rail Ledger from the new Home Screen icon. Installing matters on iPad: Safari can clear data for sites that are not installed after a few weeks unused.
+
+**Mac, Safari** (macOS Sonoma or later)
+
+1. Open the address in Safari.
+2. Choose **File ▸ Add to Dock**, then click **Add**.
+3. Open Rail Ledger from the Dock or Launchpad.
+
+**Mac, Chrome or Edge**
+
+1. Open the address.
+2. Click the install icon at the right end of the address bar (a monitor with a down arrow), then **Install**.
+3. No icon? Chrome: **⋮ ▸ Cast, save and share ▸ Install page as app**. Edge: **⋯ ▸ Apps ▸ Install this site as an app**.
+
+**First sign-in (on each device)**
+
+1. In the installed app, go to **Settings ▸ Sign in with Google** and choose your Google account.
+2. Google shows "Google hasn't verified this app". That is expected for this private app: tap **Advanced**, then **Go to Rail Ledger**.
+3. Allow Drive access. The app finds or creates the Drive folder **Rail Ledger Collection** and syncs.
 
 ## Sharing with family or a club
 

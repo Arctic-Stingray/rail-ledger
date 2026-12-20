@@ -211,3 +211,14 @@ label.inline input { width: auto; min-height: 0; }
 /* weight over/under (v3.14): Excel "light red fill with dark red text" */
 .tag.wtbad { background: #FFC7CE; color: #9C0006; border-color: #FFC7CE; font-weight: 600; }
 .tag.wtok { background: #C6EFCE; color: #006100; border-color: #C6EFCE; font-weight: 600; }
+
+/* install helper (v3.16) */
+.installpanel .installlink { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+.installpanel .qr { width: 132px; height: 132px; background: #fff; padding: 6px; border-radius: 8px; border: 1px solid var(--line); flex: none; }
+.installpanel .qr svg { width: 100%; height: 100%; display: block; }
+.installpanel .installlink > div:last-child { flex: 1; min-width: 220px; }
+.installpanel a { word-break: break-all; }
+.installsteps ol { padding-left: 22px; } .installsteps li { margin: 6px 0; }
+.installpanel .ico { width: 1.2em; height: 1.2em; vertical-align: -0.25em; color: var(--brand); }
+.kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: .9em; }
+.btn.big { font-size: 1.05rem; padding: 10px 18px; }
