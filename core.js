@@ -5,7 +5,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const TABLES = ['items', 'preorders', 'wishlist'];
+  const TABLES = ['items', 'preorders', 'wishlist', 'lists'];
+  const RECORD_TABLES = ['items', 'preorders', 'wishlist']; // 'lists' holds pick-list entries (Manufacturer, Railroad, Era)
   const TYPES = ['Locomotive', 'Passenger car', 'Freight car', 'Multiple unit', 'Caboose / Brake van', 'Accessory', 'Building', 'Track / Turnout', 'Controller / DCC', 'Decoder', 'Other'];
   const CONDITIONS = ['New / boxed', 'Excellent', 'Good', 'Fair', 'Poor / needs work'];
   const PREORDER_STATUSES = ['Ordered', 'Shipped', 'Delayed', 'Received', 'Cancelled'];
@@ -36,7 +37,7 @@
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
 
-  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [] }; }
+  function emptyData() { return { version: 1, items: [], preorders: [], wishlist: [], lists: [] }; }
 
   /* ---------- merge (last-write-wins per record, with tombstones) ---------- */
   function mergeTable(a, b) {
@@ -61,7 +62,7 @@
   function purgeTombstones(data, olderThanMs, now) {
     const cutoff = (now == null ? Date.now() : now) - olderThanMs;
     const out = emptyData();
-    for (const t of TABLES) out[t] = (data[t] || []).filter(r => !(r.deleted && (r.updatedAt || 0) < cutoff));
+    for (const t of TABLES) out[t] = t === 'lists' ? (data[t] || []).slice() : (data[t] || []).filter(r => !(r.deleted && (r.updatedAt || 0) < cutoff));
     return out;
   }
 
@@ -88,7 +89,7 @@
   function findConflicts(local, remote, base) {
     const out = [];
     if (!base || !remote) return out;
-    for (const t of TABLES) {
+    for (const t of RECORD_TABLES) {
       const rmap = new Map(((remote && remote[t]) || []).map(r => [r.id, r]));
       for (const l of (local && local[t]) || []) {
         const r = rmap.get(l.id), b = base[t + '/' + l.id];
@@ -105,6 +106,45 @@
     return out;
   }
 
+
+
+  /* ---------- pick lists (Manufacturer, Railroad / Railway, Era) ---------- */
+  // Each entry is a record in data.lists: { id: '<list>:<lowercased value>', list, value, updatedAt }.
+  // The id is built from the value, so every device that seeds or adds the same value makes the same record,
+  // and a delete on one device (a tombstone, kept forever) removes it everywhere.
+  const PICK_LISTS = [['manufacturer', 'Manufacturer'], ['railroad', 'Railroad / Railway'], ['era', 'Era']];
+  const PICK_SEED = {"manufacturer": ["Accurail", "Athearn", "Atlas", "Bachmann", "Bowser", "Broadway Limited", "ExactRail", "Intermountain", "Kadee", "Kato", "Life-Like", "Mantua", "Micro-Trains", "Prairie Shadows", "Rapido", "Rivarosi", "ScaleTrains", "Stewart Hobbies", "Tangent", "Walthers"], "railroad": ["Aberdeen, Carolina and Western (ACWR)", "ACF", "Alabama and Tennessee River Railway (ATN)", "Algoma Central (AC)", "American Colloid Company", "Amtrak (AMTK)", "Amtrak California (CDTX)", "Ann Arbor (AA)", "Apalachicola Northern (AN)", "Arizona and California (ARZC)", "Atchison, Topeka and Santa Fe (ATSF)", "Atlanta & St. Andrews Bay (ASAB)", "Atlantic Coast Line (ACL)", "Baltimore & Ohio (B&O)", "Bangor & Aroostook (BAR)", "Belt Railway of Chicago (BRC)", "Berwind White Mining", "Bessemer and Lake Erie (BLE)", "Bethlehem Mines", "BNSF", "Borg Warner", "Boston & Maine (BM)", "Burlington Junction Railway (BJRY)", "Burlington Northern (BN)", "Canadian Forest Products", "Canadian National (CN)", "Canadian Pacific (CP)", "Cargill (CRGX)", "Carolina & Northwestern", "CDOT Conncticut (CDOT)", "Central California Traction Company (CCT)", "Central of Georgia Railroad (CG)", "Central of New Jersey (CNJ)", "Charleston and Western Carolina (C&WC)", "Chehalis Western (CWWR)", "Chesapeake & Ohio (C&O)", "Chessie (B&O)", "Chessie (C&O)", "Chicago & Eastern Illinois (C&EI)", "Chicago & Northwestern (CNW)", "Chicago, Burlington & Quincy (CB&Q)", "Cimarron Valley Railroad (CVR)", "CIT Group/Capital Finance", "Claremont & Concord", "Clinchfield", "Coastal Transportation", "Colorado and Southern (C&S)", "Connecticut Company", "Conrail (CR)", "Corn Products", "Cotton Belt (SSW)", "CSX (CSXT)", "Dakota, Minnesota & Eastern (DME)", "Dakota, Missouri Valley and Western Railroad (DMVW)", "Delaware & Hudson (D&H)", "Delaware, Lackawanna & Western (DL&W)", "Delaware-Lackawanna (DL)", "Demonstrator", "Denver & Rio Grande Western (D&RGW)", "Detroit, Toledo and Ironton (DTI)", "Duluth Missabe & Iron Range (DM&IR)", "Electro-Motive Diesel Demonstrator (EMDX)", "El Paso & Southwestern (EPSW)", "Erie Lackawanna (EL)", "Erie Railroad (ERIE)", "EXO", "Farmers Elevator (FEIX)", "Farmrail (GNBC)", "Ferrocarriles Nacionales de Mexico (FNM)", "Ferromex (FXE)", "Florida East Coast (FEC)", "Foster Townsend Rail Logistics (FTRL)", "GATX Rail Locomotive Group (GMTX)", "Genessee Valley", "Georgia Central Railway (GC)", "Georgia Pacific (GP)", "Gifford Hill (GIHX)", "Golden West (GVSR)", "Governmnet of Canada", "Grain Train", "Grand Trunk Western (GTW)", "Greater Winnipeg Water District", "Great Lakes Central Railroad (GLC)", "Great Northern (GN)", "Great Western Railway of Colorado (GWR) (OMLX)", "Green Bay & Western (GBW)", "Greenbrier, Cheat & Elk", "Guilford Rail System (B&M)", "Guilford Rail System (GRS)", "Guilford Rail System (MEC)", "Guilford Rail System (ST)", "Gulf Mobile & Ohio", "Hamersley", "Helm Leasing (HLCX)", "Hudson Bay Railway (HBRY)", "Illinois Central (IC)", "Indiana Harbor Belt (IHB)", "Kansas City Southern (KCS)", "Lehigh Valley (LV)", "LMX", "Louisville & Nashville (L&N)", "Louisville and Indiana (LIRC)", "Louisville and Indiana Railroad (LIRC)", "M. Lummus RR Construction Co.", "Maine Central (MEC)", "Maryland & Pennsylvania", "McCloud River (MR)", "Metra (METX)", "Metrolink (SCAX)", "Metro North Commuter Railroad (MNCR)", "Middletown & New Jersey", "MidSouth Railcorp (MSRC)", "Milwaukee Road (MILW)", "Minneapolis, Northfield & Southern (MNS)", "Missouri-Kansas-Texas (MKT)", "Missouri Pacific (MP)", "Monon (MON)", "Montana Rail Link (MRL)", "Morrison Knudsen (MKCX)", "Mower Lumber Co.", "National of Mexico (NdeM)", "National Railway Eqiuipment Company (NREX)", "New Haven (NH)", "New Jersey Transit (NJT)", "New York, Ontario & Western (NYO&W)", "New York, Susquehanna and Western (NYO&W)", "New York and Atlantic Railway (NYA)", "Nickel Plate Road (NKP)", "Norfolk & Western (NW)", "Norfolk Southern (NS)", "Northern Pacific (NP)", "Oakway Leasing (OWY)", "Ontario Northland (ONT)", "Pan Am (MEC)", "Pee Dee River Railway (PDRR)", "Penn Central (PC)", "Pennsylvania (PRR)", "Potash Corp.", "Pioneer Industrial Railroad (PRY) (PNRC)", "Pittsburgh & Lake Erie", "PPLX", "PTTX", "Providence and Worcester (PW)", "Quebec Gatineau (QGRY)", "Quebec North Shore (QNSL)", "Reading & Northern (RBMN)", "Reading (RDG)", "Red River Lumber", "Richmond, Fredericksburg, and Potomac (RF&P)", "Rock Island (CRIP)", "Rock Island (RI)", "Saskatchewan", "Seaboard Air Line (SAL)", "Seaboard Coast Line (SCL)", "Seaboard System (SBD)", "Shaeffer", "Soo Line (SOO)", "South Carolina Public Railway (SCRX)", "South Central Florida Express, Inc. (SCXF) (USSG)", "Southern (SOU)", "Southern Pacific (SP)", "Spokane, Portland and Seattle (SP&S)", "St Louis - San Francisco \"Frisco\" (SLSF)", "Texas Mexican Railway (TM)", "Tishomingo Railroad", "Trailer Train (DTTX)", "Trinity (TTAX)", "Undecorated", "Union Pacific (UP)", "Unlettered", "US Air Force (USAF)", "US Army (USAX)", "VIA Rail Canada (VIA)", "Virginian (VGN)", "Wabash (WAB)", "Webb Asset Management/Watco (WAMX)", "West Coast Express (WCE)", "Western Maryland (WM)", "Western Pacific (WP)", "Wheeling and Lake Erie Railway (WLE)", "Wisconsin & Southern (WSOR)", "Wisconsin Central (WC)", "Wonder Bread"], "era": ["I (pre-1900)", "II (1900-1920s)", "III (1930s-1940s)", "IV (1950s-1960s)", "V( 1970s-1980s)", "VI (1990s-present)"]};
+  const SEED_MARKER = 'seed:v1';
+  function listKey(list, value) { return list + ':' + String(value || '').trim().toLowerCase(); }
+  function listValues(data, list) {
+    const pre = list + ':';
+    return live(data && data.lists).filter(r => r.id.startsWith(pre) && r.value).map(r => r.value).sort((a, b) => a.localeCompare(b));
+  }
+  function onList(data, list, value) {
+    const r = ((data && data.lists) || []).find(x => x.id === listKey(list, value));
+    return !!r && !r.deleted;
+  }
+  // Adds the starting lists once per collection. Seed entries carry updatedAt 1 so any real edit or delete wins.
+  function seedLists(data) {
+    const lists = (data.lists || []).slice();
+    if (lists.some(r => r.id === SEED_MARKER)) return data;
+    const have = new Set(lists.map(r => r.id));
+    for (const list of Object.keys(PICK_SEED)) for (const value of PICK_SEED[list]) {
+      const id = listKey(list, value); if (have.has(id)) continue;
+      have.add(id); lists.push({ id, list, value, updatedAt: 1 });
+    }
+    lists.push({ id: SEED_MARKER, updatedAt: 1 });
+    return Object.assign({}, data, { lists });
+  }
+  // Values used in records but missing from a list (for "add values already in use").
+  function valuesNotOnList(data, list) {
+    const seen = new Map();
+    for (const t of RECORD_TABLES) for (const r of live(data && data[t])) {
+      const v = String(r[list] || '').trim(); if (!v || onList(data, list, v)) continue;
+      const k = v.toLowerCase(); if (!seen.has(k)) seen.set(k, v);
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }
 
   /* ---------- numbers & dates ---------- */
   function num(v) {
@@ -319,7 +359,7 @@
   }
 
   return {
-    TABLES, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
+    TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue,
     insuranceReport, summaryBy, preorderSummary, findDuplicates,

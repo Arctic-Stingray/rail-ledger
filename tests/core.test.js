@@ -175,3 +175,33 @@ test('conflicts: edit vs delete is reported; no base means no conflicts', () => 
   assert.equal(C.findConflicts(local, remote, null).length, 0);
   assert.equal(C.findConflicts(local, null, base).length, 0);
 });
+
+test('pick lists: seeded once from the spreadsheet, same ids on every device', () => {
+  const a = C.seedLists(C.emptyData()), b = C.seedLists(C.emptyData());
+  assert.ok(C.listValues(a, 'manufacturer').includes('Athearn'));
+  assert.equal(C.listValues(a, 'era').length, 6);
+  assert.ok(C.listValues(a, 'railroad').length > 150);
+  assert.equal(C.stableStringify(C.mergeData(a, b)), C.stableStringify(a));
+  assert.equal(C.seedLists(a), a); // already seeded: unchanged
+});
+
+test('pick lists: a removed value stays removed after merge, re-seed and tombstone purge', () => {
+  const seeded = C.seedLists(C.emptyData());
+  const id = C.listKey('manufacturer', 'Athearn');
+  const edited = Object.assign({}, seeded, { lists: seeded.lists.map(r => r.id === id ? { id, deleted: true, updatedAt: 500 } : r) });
+  const otherDevice = C.seedLists(C.emptyData());
+  const m = C.purgeTombstones(C.mergeData(otherDevice, edited), 90 * 86400000, 1e15);
+  assert.ok(!C.listValues(m, 'manufacturer').includes('Athearn'));
+  assert.ok(!C.listValues(C.seedLists(m), 'manufacturer').includes('Athearn'));
+  assert.ok(!C.onList(m, 'manufacturer', 'athearn'));
+});
+
+test('pick lists: values in use but not on a list; lists never raise conflicts', () => {
+  const d = C.seedLists(C.emptyData());
+  d.items = [{ id: 'i1', manufacturer: 'Lionel', railroad: 'Union Pacific (UP)', era: '' }, { id: 'i2', manufacturer: 'lionel' }, { id: 'i3', manufacturer: 'Gone', deleted: true }];
+  assert.deepEqual(C.valuesNotOnList(d, 'manufacturer'), ['Lionel']);
+  assert.deepEqual(C.valuesNotOnList(d, 'railroad'), []);
+  const base = { 'lists/manufacturer:x': 1 };
+  const l = { lists: [{ id: 'manufacturer:x', list: 'manufacturer', value: 'X', updatedAt: 5 }] }, r = { lists: [{ id: 'manufacturer:x', deleted: true, updatedAt: 6 }] };
+  assert.deepEqual(C.findConflicts(l, r, base), []);
+});

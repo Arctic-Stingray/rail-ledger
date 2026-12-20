@@ -15,7 +15,7 @@
 
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
-  let data = normalizeData(loadJSON(LS_DATA, C.emptyData()));
+  let data = C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())));
   let settings = Object.assign({ currency: '$', highValue: 200, folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' } };
@@ -314,6 +314,61 @@
     }
     return '<div' + cls + '><label for="' + id + '">' + esc(label) + '</label>' + input + '</div>';
   }
+  /* ---------- pick lists (Manufacturer, Railroad / Railway, Era) ---------- */
+  const PICK_LABEL = Object.fromEntries(C.PICK_LISTS);
+  const ADD_NEW = '__add__';
+  function pickOptions(list, value) {
+    const vals = C.listValues(data, list), v = (value || '').trim();
+    const off = v && !vals.some(x => x.toLowerCase() === v.toLowerCase());
+    return '<option value=""></option>' + (off ? '<option value="' + esc(v) + '" selected>' + esc(v) + ' (not on list)</option>' : '') +
+      vals.map(o => '<option value="' + esc(o) + '"' + (!off && v && o.toLowerCase() === v.toLowerCase() ? ' selected' : '') + '>' + esc(o) + '</option>').join('') +
+      '<option value="' + ADD_NEW + '">＋ Add new…</option>';
+  }
+  function pickFld(name, label, value, list) {
+    const id = 'f_' + name;
+    return '<div><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '" name="' + name + '" data-pick="' + list + '" data-prev="' + esc(value || '') + '">' + pickOptions(list, value) + '</select>' +
+      '<div class="pickadd" hidden><input name="' + name + '__new" placeholder="New ' + esc((PICK_LABEL[list] || list).toLowerCase()) + '" autocomplete="off"><button type="button" class="btn small" data-action="pick-add" data-field="' + name + '">Add</button><button type="button" class="btn small" data-action="pick-cancel" data-field="' + name + '" aria-label="Cancel">✕</button></div></div>';
+  }
+  // Adds a value to a pick list (or brings back one that was removed). Returns the stored spelling.
+  function addToList(list, value) {
+    const v = String(value || '').trim().replace(/\s+/g, ' '); if (!v) return '';
+    const id = C.listKey(list, v), cur = data.lists.find(r => r.id === id);
+    if (cur && !cur.deleted) return cur.value;
+    upsert('lists', { id, list, value: v });
+    return v;
+  }
+  // Turns "＋ Add new…" choices into real values (adding them to their list) before a form is saved.
+  function resolvePicks(form, f) {
+    for (const sel of $$('select[data-pick]', form)) {
+      const k = sel.name;
+      if (f[k] === ADD_NEW) f[k] = (f[k + '__new'] || '').trim() ? addToList(sel.dataset.pick, f[k + '__new']) : (sel.dataset.prev || '');
+      delete f[k + '__new'];
+    }
+    return f;
+  }
+  function pickAdd(field) {
+    const sel = $('#f_' + field), box = sel && sel.nextElementSibling; if (!sel || !box) return;
+    const inp = $('input', box), v = addToList(sel.dataset.pick, inp.value);
+    if (!v) { inp.focus(); return; }
+    sel.innerHTML = pickOptions(sel.dataset.pick, v); sel.dataset.prev = v; inp.value = ''; box.hidden = true;
+    toast('Added “' + v + '” to the ' + (PICK_LABEL[sel.dataset.pick] || '') + ' list');
+  }
+  function pickCancel(field) {
+    const sel = $('#f_' + field), box = sel && sel.nextElementSibling; if (!sel || !box) return;
+    sel.innerHTML = pickOptions(sel.dataset.pick, sel.dataset.prev); $('input', box).value = ''; box.hidden = true;
+  }
+  function manageList(list, filter) {
+    const vals = C.listValues(data, list), q = (filter || '').toLowerCase(), extra = C.valuesNotOnList(data, list);
+    const shown = q ? vals.filter(v => v.toLowerCase().includes(q)) : vals;
+    const body = '<div class="dlg-body"><form data-form="picklist" data-list="' + list + '" class="row"><input name="value" placeholder="Add a new value" autocomplete="off" style="flex:1;min-width:180px"><button class="btn primary" type="submit">Add</button></form>' +
+      (extra.length ? '<div class="hint" style="margin-top:10px">' + extra.length + ' value' + (extra.length === 1 ? ' is' : 's are') + ' used in your records but not on this list: ' + esc(extra.slice(0, 8).join(', ')) + (extra.length > 8 ? '…' : '') + ' <button class="btn small" data-action="pick-add-used" data-list="' + list + '">Add ' + (extra.length === 1 ? 'it' : 'them') + '</button></div>' : '') +
+      '<div class="row" style="margin-top:10px"><input id="pickfilter" data-list="' + list + '" placeholder="Search ' + vals.length + ' values" value="' + esc(filter || '') + '" autocomplete="off"></div>' +
+      '<ul class="picklist">' + shown.map(v => '<li><span>' + esc(v) + '</span><button class="btn small danger" data-action="pick-remove" data-list="' + list + '" data-value="' + esc(v) + '" aria-label="Remove ' + esc(v) + '">✕</button></li>').join('') + (shown.length ? '' : '<li class="muted">No matches.</li>') + '</ul>' +
+      '<p class="muted">Removing a value only takes it off the drop-down. Models that already use it keep it.</p></div>';
+    openDialog((PICK_LABEL[list] || list) + ' list', body, '<span class="spacer"></span><button class="btn primary" data-action="close-dlg">Done</button>');
+    if (filter) { const fi = $('#pickfilter'); fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); }
+  }
+
   function formValues(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = typeof v === 'string' ? v : ''; }); return o; }
   const numOrBlank = v => (v === '' || v == null ? '' : C.num(v));
   function kv(label, value) { return value === '' || value == null ? '' : '<dt>' + esc(label) + '</dt><dd>' + value + '</dd>'; }
@@ -405,9 +460,9 @@
   function itemFormHtml(i) {
     const v = i || {};
     const draftPhotos = ui.draft.photos;
-    return datalist('dl_scale', SCALES) + datalist('dl_maker', uniq(C.live(data.items).map(x => x.manufacturer))) + datalist('dl_vendor', allVendors()) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) + datalist('dl_road', uniq(C.live(data.items).map(x => x.railroad))) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer, { list: 'dl_maker' }) + fld('productCode', 'Product code', v.productCode) +
-      fld('railroad', 'Railroad / Railway', v.railroad, { list: 'dl_road' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('era', 'Era', v.era) + fld('livery', 'Livery / paint scheme', v.livery) +
+    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location))) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) +
+      pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
       fld('condition', 'Condition', v.condition, { options: C.CONDITIONS }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('location', 'Storage location / box', v.location, { list: 'dl_loc' }) + '</div>' +
       '<div id="duphint"></div>' +
       '<fieldset><legend>Purchase and value (per unit)</legend><div class="grid">' + fld('purchaseDate', 'Purchase date', v.purchaseDate, { type: 'date' }) + fld('purchasePrice', 'Price paid', v.purchasePrice, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) +
@@ -426,7 +481,7 @@
     formDialog(existing ? 'Edit model' : 'Add model', 'item', existing ? existing.id : '', itemFormHtml(src));
   }
   function saveItem(form) {
-    const f = formValues(form), id = form.dataset.id, existing = id ? find('items', id) : null;
+    const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('items', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now(), maintenance: [] }, existing || {});
     for (const k of ['name', 'type', 'manufacturer', 'productCode', 'railroad', 'scale', 'era', 'livery', 'condition', 'purchaseDate', 'vendor', 'location', 'dccAddress', 'decoder', 'lastServiced', 'notes']) rec[k] = (f[k] || '').trim();
     rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
@@ -459,8 +514,8 @@
   }
   function preorderFormHtml(p) {
     const v = p || {};
-    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) + datalist('dl_maker', uniq(C.TABLES.flatMap(t => C.live(data[t]).map(r => r.manufacturer)))) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer, { list: 'dl_maker' }) + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
+    return datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) +
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
       '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
       fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
@@ -470,7 +525,7 @@
     formDialog(p ? 'Edit pre-order' : 'Add pre-order', 'preorder', p ? p.id : '', preorderFormHtml(p || prefill), fromWish ? 'data-from-wish="' + esc(fromWish) + '"' : '');
   }
   function savePreorder(form) {
-    const f = formValues(form), id = form.dataset.id, existing = id ? find('preorders', id) : null;
+    const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('preorders', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
     for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.cost = numOrBlank(f.cost); rec.deposit = numOrBlank(f.deposit); rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
@@ -494,10 +549,10 @@
   function editWish(id) {
     const w = id ? find('wishlist', id) : null, v = w || {};
     formDialog(w ? 'Edit wish list item' : 'Add to wish list', 'wish', w ? w.id : '', datalist('dl_scale', SCALES) + datalist('dl_vendor', allVendors()) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + fld('manufacturer', 'Manufacturer', v.manufacturer) + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
+      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + fld('productCode', 'Product code', v.productCode) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + fld('price', 'Price', v.price, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('vendor', 'Vendor', v.vendor, { list: 'dl_vendor' }) + fld('priority', 'Priority', v.priority || 'Medium', { options: C.PRIORITIES, blank: false }) + fld('url', 'Website link', v.url, { inputmode: 'url', wide: true }) + '</div><div id="duphint"></div><div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>');
   }
   function saveWish(form) {
-    const f = formValues(form), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
+    const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('wishlist', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
     for (const k of ['name', 'type', 'manufacturer', 'productCode', 'scale', 'vendor', 'priority', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.price = numOrBlank(f.price);
@@ -545,6 +600,8 @@
       '<p class="muted">Data is stored as <code>collection.json</code> plus photos in the Drive folder “' + esc(CFG.driveFolderName || 'Rail Ledger Collection') + '”. ' + (settings.folderId ? 'Folder ID: <code>' + esc(settings.folderId) + '</code>' : '') + '</p>' +
       '<form data-form="folder" class="grid"><div class="wide"><label for="folderlink">Using a shared collection? Paste the Drive folder link or ID</label><input id="folderlink" name="folder" placeholder="https://drive.google.com/drive/folders/…" value=""></div><div><button class="btn" type="submit">Use this folder</button></div></form>' +
       '<h3 class="section">Preferences</h3><form data-form="prefs" class="grid">' + fld('currency', 'Currency symbol', settings.currency) + fld('highValue', 'High-value threshold (each)', settings.highValue, { type: 'number', min: 0, step: '1' }) + '<div><button class="btn" type="submit">Save</button></div></form>' +
+      '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered for these fields when you add or edit a model. Changes sync to your other devices.</p><div class="row">' +
+      C.PICK_LISTS.map(([k, label]) => '<button class="btn" data-action="pick-manage" data-list="' + k + '">' + esc(label) + ' (' + C.listValues(data, k).length + ')</button>').join('') + '</div>' +
       '<h3 class="section">Import and export</h3><div class="row">' +
       '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button></div><div class="row" style="margin-top:8px">' +
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
@@ -619,6 +676,16 @@
     },
     'conflict-dismiss'() { conflicts = []; saveConflicts(); dlg.close(); render(); },
     'show-conflicts'() { showConflicts(); },
+    'pick-add'(el) { pickAdd(el.dataset.field); },
+    'pick-cancel'(el) { pickCancel(el.dataset.field); },
+    'pick-manage'(el) { manageList(el.dataset.list); },
+    'pick-remove'(el) {
+      const list = el.dataset.list, v = el.dataset.value;
+      if (!confirm('Remove “' + v + '” from the ' + (PICK_LABEL[list] || '') + ' list? Models that use it keep it.')) return;
+      const filter = ($('#pickfilter') || {}).value;
+      remove('lists', C.listKey(list, v)); manageList(list, filter); render(); toast('Removed');
+    },
+    'pick-add-used'(el) { const list = el.dataset.list; C.valuesNotOnList(data, list).forEach(v => addToList(list, v)); manageList(list); render(); toast('Added'); },
     'sign-out'() {
       const t = drive.token; drive.clearToken(); settings.signedIn = false; settings.email = ''; saveSettings();
       try { if (t && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(t, () => { }); } catch (e) { /* ignore */ }
@@ -641,6 +708,7 @@
     const fn = actions[el.dataset.action]; if (fn) fn(el, e);
   });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('.pickadd')) { e.preventDefault(); pickAdd(e.target.name.replace(/__new$/, '')); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.card[data-action]')) { e.preventDefault(); showItem(e.target.dataset.id); }
   });
   function onFilter(e) {
@@ -650,6 +718,7 @@
   }
   document.addEventListener('input', e => {
     onFilter(e);
+    if (e.target.id === 'pickfilter') { manageList(e.target.dataset.list, e.target.value); return; }
     const form = e.target.closest && e.target.closest('form[data-form]');
     if (form && (e.target.name === 'productCode' || e.target.name === 'manufacturer') && ['item', 'preorder', 'wish'].includes(form.dataset.form)) {
       const f = formValues(form), dups = C.findDuplicates(data.items, f, form.dataset.form === 'item' ? form.dataset.id : null);
@@ -658,6 +727,12 @@
   });
   document.addEventListener('change', async e => {
     if (e.target.dataset && e.target.dataset.filter) return onFilter(e);
+    if (e.target.dataset && e.target.dataset.pick) {
+      const box = e.target.nextElementSibling;
+      if (e.target.value === ADD_NEW) { box.hidden = false; $('input', box).focus(); }
+      else { box.hidden = true; e.target.dataset.prev = e.target.value; }
+      return;
+    }
     if (e.target.id === 'photoinput' && ui.draft) {
       const msg = $('#photomsg'); msg.textContent = 'Processing…';
       try {
@@ -696,6 +771,9 @@
       i.maintenance = [{ id: C.uid(), date: f.date, note: (f.note || '').trim() || 'Serviced' }].concat(i.maintenance || []);
       const last = i.maintenance.map(m => m.date).sort().pop(); i.lastServiced = last;
       upsert('items', i); showItem(i.id); render();
+    } else if (kind === 'picklist') {
+      const list = form.dataset.list, v = addToList(list, formValues(form).value);
+      if (v) { manageList(list); render(); toast('Added “' + v + '”'); const i = $('input[name="value"]', dlg); if (i) i.focus(); }
     } else if (kind === 'prefs') {
       const f = formValues(form); settings.currency = (f.currency || '$').trim().slice(0, 4) || '$'; settings.highValue = Math.max(0, C.num(f.highValue)); saveSettings(); render(); toast('Saved');
     } else if (kind === 'folder') {

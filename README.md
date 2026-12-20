@@ -58,6 +58,7 @@ Records merge per item, and the most recent edit wins. If two people edit the **
 
 - The app asks for full Google Drive access (`drive` scope). It is needed to open a folder someone else shared with you. The app only touches its own folder.
 - Syncing runs after edits (about 3 seconds later), when you reopen the app, and when you tap **Sync**. Google's sign-in token lasts about an hour and is kept on the device, so reopening the app within that hour syncs straight away. After it runs out, your next tap anywhere in the app renews it: Google's popup flashes open and closes by itself. Browsers only allow that popup after a tap, so a fully hands-free refresh is not possible without a server. If the popup is blocked or closed, the status bar says "Tap Sync".
+- **Manufacturer, Railroad / Railway and Era** are drop-downs. Pick **＋ Add new…** in the form to add a value, or manage the lists under **Settings ▸ Drop-down lists** (add, remove, search, and add values your records already use). The lists start from the spreadsheet's Data Validation sheet and sync through Drive. Removing a value never changes models that use it; they show it as "(not on list)".
 - Value fields (price, current value, replacement value) are **per unit**. Reports multiply by quantity.
 - Photos are resized to 1600 px JPEGs (a few hundred KB each) so Drive and the iPad stay fast.
 - Not included yet: AI identification from a photo, a built-in product database, QR/NFC storage labels, and a Chrome extension for saving wish-list items from shops.

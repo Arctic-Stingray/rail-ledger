@@ -106,3 +106,11 @@ legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
   body { background: #fff; color: #000; } #content { padding: 0; max-width: none; }
   table { border: 1px solid #999; } th { background: #eee; color: #000; }
 }
+
+/* pick lists (v3.2) */
+.pickadd { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.pickadd[hidden] { display: none; }
+.pickadd input { flex: 1; min-width: 0; }
+.picklist { list-style: none; margin: 10px 0 0; padding: 0; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+.picklist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.picklist li:last-child { border-bottom: 0; }
