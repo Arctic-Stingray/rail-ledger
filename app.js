@@ -495,6 +495,13 @@
     return rec + range + '<br>' + (w.status === 'ok' ? '<span class="tag wtok">✓ ' + act + ' oz is within range</span>' : w.status === 'light' ? '<span class="tag wtbad">' + d + ' oz light</span> <span class="muted">Add about ' + d + ' oz, low in the car.</span>' : '<span class="tag wtbad">' + d + ' oz heavy</span> <span class="muted">Extra weight adds drag.</span>');
   }
 
+  function hasCamera() { return DEV.device === 'ipad' || DEV.device === 'iphone' || (navigator.maxTouchPoints || 0) > 1; }
+  function pickPhoto(camera) { // must run straight from a tap
+    let inp = $('#quickphoto');
+    if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'quickphoto'; inp.hidden = true; document.body.appendChild(inp); }
+    if (camera) inp.setAttribute('capture', 'environment'); else inp.removeAttribute('capture');
+    inp.value = ''; inp.click();
+  }
   function addrHint(addr, id) { const u = C.addressUsers(data.items, addr, id); return u.length ? '<span class="tag wtbad">⚠️ Address ' + esc(String(addr).trim()) + ' is already used by ' + esc(u.map(x => x.name).join(', ')) + '</span>' : ''; }
 
   /* track test log (v3.20) */
@@ -1345,12 +1352,21 @@
     'close-dlg'() { dlg.close(); },
     'add-item'() { editItem(null); },
     'add-item-upc'(el) { editItem(null, { upc: el.dataset.upc }); },
+    // v3.21: on iPad/iPhone ask "Take photo" or "Choose photo"; on a Mac (no camera option) go straight to the picker.
     'quick-photo'(el, e) {
       if (e) { e.preventDefault(); e.stopPropagation(); }
-      let inp = $('#quickphoto');
-      if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.id = 'quickphoto'; inp.hidden = true; document.body.appendChild(inp); }
-      ui.quickPhotoFor = el.dataset.id; inp.value = ''; inp.click();
+      const id = el.dataset.id, i = find('items', id); if (!i) return;
+      const fromDetails = !!(dlg.open && $('[data-action="edit-item"][data-id="' + id + '"]', dlg));
+      ui.quickPhotoFor = id; ui.photoFromDetails = fromDetails;
+      if (!hasCamera()) { pickPhoto(false); return; }
+      openDialog('Add a photo', '<div class="dlg-body"><p class="muted" style="margin-top:0">' + esc(i.name || 'Model') + '</p><div class="moremenu"><button class="btn" data-action="photo-src" data-src="camera">📷 Take photo</button><button class="btn" data-action="photo-src" data-src="library">🖼 Choose photo</button></div></div>',
+        '<span class="spacer"></span><button class="btn" data-action="photo-cancel">Cancel</button>');
     },
+    'photo-src'(el) {
+      if (ui.photoFromDetails) showItem(ui.quickPhotoFor); else dlg.close();
+      pickPhoto(el.dataset.src === 'camera');
+    },
+    'photo-cancel'() { if (ui.photoFromDetails) showItem(ui.quickPhotoFor); else dlg.close(); },
     'open-item'(el, e) { e.preventDefault(); showItem(el.dataset.id); },
     'edit-item'(el) { editItem(el.dataset.id); },
     'clone-item'(el) { const s = find('items', el.dataset.id); if (!s) return; const copy = Object.assign({}, s, { photos: [], maintenance: [], name: s.name }); delete copy.id; delete copy.assetId; editItem(null, copy); },
