@@ -83,6 +83,34 @@
     return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality));
   }
 
+  // v3.22: add photos to many models at once. Takes a photo pack (.json) or picture files whose names start with the Asset ID.
+  async function importPhotos(files) {
+    if (!files.length) return;
+    let entries = [], bad = 0;
+    for (const f of files) {
+      if (/\.json$/i.test(f.name) || f.type === 'application/json') {
+        try { const list = C.parsePhotoPack(JSON.parse(await f.text())); if (!list) throw new Error('bad'); entries = entries.concat(list); } catch (e) { bad++; }
+      } else entries.push({ assetId: C.assetIdFromName(f.name), file: f });
+    }
+    const plan = C.planPhotoImport(data.items, entries);
+    if (!plan.add.length) return toast(bad ? 'That is not a Rail Ledger photo pack.' : 'No photos to add. ' + plan.hasPhoto + ' already have one, ' + plan.unmatched + ' did not match an Asset ID.');
+    if (!confirm('Add photos to ' + plan.add.length + ' model' + (plan.add.length === 1 ? '' : 's') + '?' + (plan.hasPhoto ? '\n' + plan.hasPhoto + ' skipped: the model already has a photo.' : '') + (plan.unmatched ? '\n' + plan.unmatched + ' skipped: no model with that Asset ID.' : ''))) return;
+    let done = 0, failed = 0;
+    for (const { id, entry } of plan.add) {
+      try {
+        const src = entry.file || await (await fetch(entry.image)).blob(), blob = await resizeImage(src, 1600, 0.82), ph = { id: C.uid(), driveId: '' };
+        if (entry.source) ph.source = entry.source;
+        await idb.put(ph.id, blob);
+        const i = find('items', id); // look it up again: a sync may have replaced the record meanwhile
+        if (!i || (i.photos || []).length) { idb.del(ph.id).catch(() => { }); continue; }
+        i.photos = [ph]; i.updatedAt = Date.now(); done++;
+        if (done % 10 === 0) toast('Adding photos… ' + done + ' of ' + plan.add.length);
+      } catch (err) { failed++; }
+    }
+    persistLocal(); scheduleSync(); render();
+    toast('Photos added to ' + done + ' model' + (done === 1 ? '' : 's') + (failed ? ', ' + failed + ' could not be read' : '') + (settings.signedIn ? '. Keep the app open while they upload to Drive.' : '.'));
+  }
+
   async function photoURL(p) {
     if (urlCache.has(p.id)) return urlCache.get(p.id);
     let blob = null;
@@ -1054,10 +1082,10 @@
       '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered in the model, pre-order and wish list forms. Changes sync to your other devices.</p><div class="row">' +
       C.PICK_LISTS.map(([k, label]) => '<button class="btn" data-action="pick-manage" data-list="' + k + '">' + esc(label) + ' (' + C.listValues(data, k).length + ')</button>').join('') + '</div>' +
       '<h3 class="section">Import and export</h3><div class="row">' +
-      '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button></div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button><button class="btn" data-action="import-photos">Add photos to many models</button></div><div class="row" style="margin-top:8px">' +
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
-      '<input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
+      '<input id="photopack" type="file" accept="image/*,.json,application/json" multiple hidden><input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
       '<h3 class="section">Car weight table (NMRA)</h3><p class="muted">Recommended weight = starting weight + weight per inch of car body length. Source: ' + linkTag(C.NMRA_WEIGHT.url, C.NMRA_WEIGHT.source) + '.</p><form data-form="weighttol" class="grid"><div><label for="f_weightTolPct">Allowed range ± (percent)</label><input id="f_weightTolPct" name="weightTolPct" type="number" min="0" max="50" step="0.1" inputmode="decimal" value="' + esc(C.weightTol(settings.weightTolPct)) + '"></div><div class="row" style="align-items:flex-end"><button class="btn" type="submit">Save</button><button class="btn" type="button" data-action="weighttol-reset">Reset to default (' + C.WEIGHT_TOL_DEFAULT + '%)</button></div></form><p class="muted">A car whose actual weight is within this percent of the recommended weight shows in green. The NMRA gives no tolerance, so this is your own choice. It is saved on this device.</p><div class="tablewrap"><table><tr><th>Scale</th><th class="num">Starting weight</th><th class="num">Plus per inch</th><th class="num">Example: 6 in car</th></tr>' + C.NMRA_WEIGHT.scales.map(r => '<tr><td>' + esc(r.scale) + '</td><td class="num">' + r.initial + ' oz</td><td class="num">' + r.perInch + ' oz</td><td class="num">' + C.recommendedWeight(r.scale, 6) + ' oz</td></tr>').join('') + '</table></div>' +
       '<h3 class="section">About</h3><p>Rail Ledger version <b>' + esc(APP_VERSION) + '</b> <button class="btn small" data-action="check-update">Check for updates</button></p><p class="muted">The app checks for a new version every minute while it is open, and when you tap Sync.</p>' +
       '<h3 class="section" id="install">Install on your devices</h3>' + (isInstalled() ? '<p><span class="tag wtok">✓ You are using the installed app on this device</span></p>' : '') + installPanel() +
@@ -1476,6 +1504,7 @@
     },
     'export-csv'(el) { const k = el.dataset.kind; download('rail-ledger-' + k + '-' + today() + '.csv', C.recordsToCSV(data[k], COLS[k])); },
     'export-json'() { download('rail-ledger-backup-' + today() + '.json', JSON.stringify(data, null, 1), 'application/json'); },
+    'import-photos'() { const f = $('#photopack'); f.value = ''; f.click(); },
     'import-csv'(el) { ui.importKind = el.dataset.kind; const f = $('#csvfile'); f.value = ''; f.click(); },
     'import-json'() { const f = $('#jsonfile'); f.value = ''; f.click(); }
   };
@@ -1581,6 +1610,8 @@
         $('#formphotos').innerHTML = photoThumbs(ui.draft.photos); hydratePhotos($('#formphotos')); msg.textContent = '';
       } catch (err) { msg.textContent = 'Could not add that photo on this device.'; }
       e.target.value = '';
+    } else if (e.target.id === 'photopack') {
+      await importPhotos([...e.target.files]); e.target.value = '';
     } else if (e.target.id === 'csvfile') {
       try {
         const kind = ui.importKind, text = await readFile(e.target), res = C.importCSV(text, COLS[kind]);

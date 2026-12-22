@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.17. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.21. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -34,7 +34,7 @@ Open that address on each device, install it, then sign in inside the installed 
 
 **Then sign in** on each device, as described in the next section. The installed app keeps its own sign-in, separate from the browser, so you sign in once more inside it.
 
-**Finding your way around.** On the Mac and iPad, the menu on the left has eight sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Reports**, **Labels** and **Settings**. On an iPhone, a tab bar at the bottom shows Collection, Shop check, Pre-orders and Service, and **☰ More** opens Wish list, Reports, Labels and Settings. The status chip at the top right shows the sync state and has a **Sync** button.
+**Finding your way around.** On the Mac and on an iPad held sideways, the menu on the left has ten sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Trains**, **Parts**, **Reports**, **Labels** and **Settings**. On an iPad held upright, a tab bar runs along the bottom, and **☰ More** holds Trains, Parts, Labels and Settings. On an iPhone, the bottom bar shows Collection, Shop check, Pre-orders and Service, and **☰ More** holds the rest. The status chip at the top right shows the sync state and has a **Sync** button.
 
 **Updates install themselves.** The version number shows under the logo in the menu. While the app is open it checks for a new version every minute and when you tap Sync. When one arrives, an **Update available. Tap to reload** bar appears: tap it. You can also check by hand under **Settings ▸ About ▸ Check for updates**.
 
@@ -76,12 +76,16 @@ This is the list of everything you own.
 - **Duplicate warning:** if you type a product code you already own, the form shows “You already own…”.
 - Prices and values are **per unit**. Reports multiply by quantity.
 
-### Car weight
+### Quick photo
 
-For freight and passenger cars, the app compares the weight with the NMRA recommendation (RP-20.1). In HO that is 1 oz plus 0.5 oz per inch of body length.
+To add a photo quickly, press and hold a model’s card in **Cards** view for 3 seconds, then let go. Or open the model and tap **📷 Photo** at the bottom. On an iPad or iPhone, choose **📷 Take photo** to use the camera or **🖼 Choose photo** to pick one from your library. On the Mac it goes straight to the file picker.
 
-1. Open the car, tap **Edit**, and fill in **Car body length (inches)** and **Actual weight (oz)** under **Car weight (NMRA)**. The scale must be set too.
-2. The car shows the recommended weight and the allowed range as low – target – high.
+### Length and weight
+
+Locomotives and cars have a **Length and weight** section, which the Trains page uses for totals. For cars, the app also compares the weight with the NMRA recommendation (RP-20.1). In HO that is 1 oz plus 0.5 oz per inch of body length.
+
+1. Open the model, tap **Edit**, and fill in **Body length (inches)** and **Actual weight (oz)** under **Length and weight**. The scale must be set too.
+2. A car shows the recommended weight and the allowed range as low – target – high.
 3. A green **✓ within range** tag means it is fine. A red tag says how many ounces **light** (add weight low in the car) or **heavy** (extra drag) it is.
 
 The range is ±2% by default. Change it under **Settings ▸ Car weight table (NMRA) ▸ Allowed range ± (percent)**, or use **Reset to default**. That setting is per device. The same section lists the starting weight and weight per inch for each scale.
@@ -117,6 +121,8 @@ Models you might buy.
 - Items you already own get a “you already own this” tag, which is useful to check in a shop.
 - Tap **Pre-order** on a row to turn it into a pre-order once you order it.
 
+**🔍 What’s missing?** at the top of the Wish list helps you spot gaps. Pick a railroad and an era, and it lists the usual kinds of equipment, what you own of each, and what is already on the wish list. Tap **＋ Wish list** on a row you have none of to add it. It goes by each model’s car class, locomotive type and name.
+
 ### Service
 
 The maintenance schedule and a checklist of service jobs for each model.
@@ -126,13 +132,48 @@ The maintenance schedule and a checklist of service jobs for each model.
 - **The checklist** has 17 jobs in five groups: wheels and trucks, couplers, drive, electrical, and general. Each job has a short tip under it. Locomotives get the motor, gear, pickup and DCC jobs. Cars get **Check car weight** instead.
 - **Last done, by task:** inside each model, this list shows the date each job was last done. The model’s service log lists every entry, and **✕** deletes one.
 
+**🔧 Service due** appears at the top of the other pages when a model is overdue or due within 14 days. It lists up to five, each with a **🔧 Log service** button. **Open Service** jumps to the full list, and **Hide until tomorrow** dismisses it on that device.
+
+### Track tests
+
+Keep a record of how each model runs.
+
+1. Open a model and tap **🛤 Log test run** in its **Track tests** section.
+2. Enter the date and where you ran it, then choose **✓ Ran well** or **⚠️ Had a problem**.
+3. For a problem, tick what happened (derailed, stalled, uncoupled, noisy, short circuit, wobbled, lights or sound fault, or other) and add a note.
+
+Each model shows its last six runs. **Reports ▸ Track tests** lists every model, with the ones whose latest run had a problem first.
+
+### Trains
+
+Group a locomotive and cars into a train to see its total length and weight.
+
+1. Tap **＋ New train** and give it a name.
+2. Under **Add models**, search and tap models to add them, starting with the locomotive. Use **↑** and **↓** to set the order from front to back, and **✕** to remove one.
+3. Tap **Save**.
+
+Each train shows its locos and cars, its length in inches, feet and scale feet, and its weight in ounces and pounds. Tags warn about models with no length or weight, and cars that are light or heavy. Lengths and weights come from each model’s **Length and weight** section.
+
+### Parts
+
+An inventory of spare parts such as couplers, wheelsets, decoders and lubricants.
+
+- Tap **＋ Add part** and fill in the name, category, part number, **On hand**, **Alert when down to**, where it’s kept, price, vendor and store link.
+- Use **−** and **＋** on a row as you use or buy parts.
+- When a part reaches its alert level, it shows a red **Low: reorder** tag and moves to the top. The menu shows a count of low parts.
+- Search and the category filter narrow the list. The top line shows the number of parts and their total value.
+
 ### Reports
 
 Pick a report at the top:
 
-- **Insurance valuation:** totals plus a list of high-value items.
+- **Insurance valuation:** totals plus the high-value items, with each model’s Asset ID and a photo. Untick **Show photos** for a shorter printout.
 - **Collection summary:** counts and values by type, scale, manufacturer and location.
 - **Pre-orders:** open orders, deposits and the balance to pay.
+- **Possible duplicates:** models with the same maker and product code, or the same UPC. Owning two of the same car is fine. If one model was entered twice, open the extra one and delete it.
+- **DCC addresses:** every locomotive and its decoder address, with a warning where two locos share one. The model form warns too when you type an address that is already used.
+- **Track tests:** the test-run log for every model, problems first.
+- **Value over time:** total paid, current value and replacement value, with a chart of how they have grown. It needs purchase dates and prices on your models.
 - **Custom report:** under **Columns**, tick the fields you want, narrow it with the filters, and tap a heading to sort. Totals show at the bottom. **⬇︎ Export CSV** saves it as a spreadsheet. Your column and sort choices are remembered on that device.
 
 **🖨 Print / save PDF** prints the report on screen or saves a copy for the insurer.
@@ -151,7 +192,7 @@ A box’s identity is its location name, so a renamed box needs a new label.
 
 ### Settings
 
-- **Google Drive:** sign in, **Sync now**, sign out, and the shared-folder box.
+- **Google Drive:** sign in, **Sync now**, sign out, the weekly backup and Back up to Drive now, and the shared-folder box.
 - **Preferences:** **Currency symbol**, **High-value threshold (each)** for the insurance report, and the pre-order reminder days. These are per device.
 - **Drop-down lists:** one button per list (Manufacturer, Railroad, Era, Vendor, Condition, decoder brand and type, and others). Open one to add or delete values. Changes sync to both devices. Old models that use a deleted value keep it.
 - **Import and export** (next section).
@@ -161,16 +202,19 @@ A box’s identity is its location name, so a renamed box needs a new label.
 
 ## Import, export and backup
 
+**Automatic Drive backups.** Once a week, while you are signed in, the app saves a dated copy of the collection in a **Backups** folder inside the Rail Ledger Drive folder. It keeps the last 8. Photos are already in Drive. Under **Settings ▸ Google Drive**, **💾 Back up to Drive now** makes one straight away, and **Open backups in Drive ↗** shows them. To go back to one, download it from the Backups folder and use **Restore backup**.
+
 All of these are in **Settings ▸ Import and export**.
 
 | Button | What it does |
 | --- | --- |
 | **Import models (CSV)**, **Import pre-orders (CSV)**, **Import wish list (CSV)** | Adds rows from a spreadsheet saved as CSV. Common headings such as Name, Maker, Cat No, Scale, Qty and Price Paid are recognised. Import only adds records and never overwrites existing ones. |
+| **Add photos to many models** | Adds one photo each to many models at once. Choose a photo pack file (.json), or picture files whose names start with the Asset ID, such as `INV-00012.jpg`. Models that already have a photo are skipped. |
 | **Export models**, **Export pre-orders**, **Export wish list** | Saves that list as a CSV file you can open in Numbers or Excel. |
 | **Full backup (JSON)** | Saves everything in one file. |
 | **Restore backup** | Merges a backup file into the collection. Newer edits win, so it will not wipe recent changes. |
 
-Make a full backup and the CSV exports every month or two, and keep them somewhere other than the Rail Ledger Drive folder.
+Besides the weekly Drive backups, make a full backup and the CSV exports every month or two, and keep them somewhere other than the Rail Ledger Drive folder.
 
 ## Sharing the collection with a second person
 

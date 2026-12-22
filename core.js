@@ -824,8 +824,27 @@
     return out;
   }
 
+  // v3.22: bulk photo import. "INV-00012 front.jpg" or "inv-12.png" -> INV-00012
+  function assetIdFromName(name) { const m = /^\s*INV[-_ ]?0*(\d{1,7})(?!\d)/i.exec(String(name || '')); return m ? 'INV-' + m[1].padStart(5, '0') : ''; }
+  // A photo pack is { type: 'rail-ledger-photos', photos: [{ assetId, image: 'data:image/jpeg;base64,...', source }] }
+  function parsePhotoPack(obj) {
+    if (!obj || obj.type !== 'rail-ledger-photos' || !Array.isArray(obj.photos)) return null;
+    return obj.photos.filter(p => p && /^data:image\/(jpeg|png|webp);base64,/.test(p.image)).map(p => ({ assetId: assetIdFromName(p.assetId), image: p.image, source: safeUrl(p.source) || '' }));
+  }
+  // One photo per model, and never on a model that already has one.
+  function planPhotoImport(items, entries) {
+    const byId = new Map(live(items).filter(i => i.assetId).map(i => [i.assetId, i])), used = new Set(), out = { add: [], hasPhoto: 0, unmatched: 0 };
+    for (const entry of entries) {
+      const it = byId.get(entry.assetId);
+      if (!it) out.unmatched++;
+      else if ((it.photos || []).length || used.has(it.id)) out.hasPhoto++;
+      else { used.add(it.id); out.add.push({ id: it.id, entry }); }
+    }
+    return out;
+  }
+
   return {
-    TABLES, RECORD_TABLES, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
+    TABLES, RECORD_TABLES, assetIdFromName, parsePhotoPack, planPhotoImport, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
