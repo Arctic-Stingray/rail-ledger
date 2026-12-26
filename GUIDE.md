@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.26. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.27. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -109,7 +109,7 @@ Track models you have ordered but not received.
 - Tap **＋ Add pre-order** and enter cost each, quantity, deposit paid, vendor, order number, vendor website link, date ordered, expected delivery and status. **Scale** is a drop-down that starts at HO.
 - **Vendor website link:** paste a web address, or drag one into the box. It turns into **CLICK HERE - WEBLINK**, which opens the page. **Change** shows the address so you can edit it, and **✕** removes it.
 - **Photos:** tap **📷 Add photos** in the form to add a picture. When the order is received, the picture goes with the model into your Collection.
-- **▦ Cards / ☰ List:** cards show the picture; the list is text only. Each device remembers its own choice. Tap a card to edit it.
+- **▦ Cards / ☰ List:** cards show the picture; the list is text only, with a column each for vendor, order number and web link (on an iPad or a narrow window, each order shows as a labelled block instead). Each device remembers its own choice. Tap a card to edit it.
 - The top of the page totals open orders, total on order, deposits paid, balance still to pay and orders past their expected date. Late orders show a red “days late” tag.
 - Use the filter to switch between **Open orders**, **Received / cancelled** and **All**.
 - **Received:** when a model arrives, tap **Received** on it and confirm. The app marks the order received and adds the model to your Collection.

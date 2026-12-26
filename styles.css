@@ -301,3 +301,17 @@ tr.lowrow td { background: color-mix(in srgb, #FFC7CE 35%, transparent); }
 .urlbox { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 9px; padding: 5px 10px; min-height: 42px; }
 .urlbox[hidden], .urlfld input[hidden] { display: none; }
 .urlbox a { font-weight: 600; }
+
+/* v3.27 pre-order list */
+@media screen { #content:has(.potable) { max-width: 1560px; } }
+.potable .nw { white-space: nowrap; }
+.potable .pomodel { min-width: 200px; }
+.potable .tag { margin-top: 0; }
+@media (min-width: 1560px) { .potable { font-size: .9rem; } .potable th, .potable td { padding: 9px 8px; } .potable .actions { width: 140px; } .potable .wrap { white-space: normal; } }
+@media (max-width: 1559px) {
+  .potable, .potable tbody { display: block; } .potable thead { display: none; }
+  .potable tr { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 14px; border-bottom: 1px solid var(--line); } .potable tr:last-child { border-bottom: 0; }
+  .potable td, .potable td.num { display: block; padding: 0; border: 0; text-align: left; }
+  .potable td.none { display: none; } .potable .pomodel, .potable .poact { flex: 1 0 100%; min-width: 0; }
+  .potable td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
+}
