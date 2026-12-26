@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.23. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.25. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -112,6 +112,7 @@ Track models you have ordered but not received.
 - The top of the page totals open orders, total on order, deposits paid, balance still to pay and orders past their expected date. Late orders show a red “days late” tag.
 - Use the filter to switch between **Open orders**, **Received / cancelled** and **All**.
 - **Received:** when a model arrives, tap **Received** on it and confirm. The app marks the order received and adds the model to your Collection.
+- **🖨 Print / save PDF** and **⬇︎ Export CSV** export the orders the filter is showing. For a PDF, choose Save as PDF in the print window. The PDF is a text table with totals; the CSV opens in Numbers or Excel and includes every field.
 - **Reminders:** a **📦 Pre-order reminders** panel appears at the top of every page when an open order is due within 7 days or is past its expected date. **Hide until tomorrow** dismisses it on that device. Change the 7 days under **Settings ▸ Preferences ▸ Pre-order reminder: days before expected delivery**.
 - **📅 Add to Calendar** (at the top for all orders, or on one order) downloads a calendar file. Open it to add an all-day event on the expected date, with alerts at 9 AM a week before and on the day.
 

@@ -730,12 +730,24 @@
     download(name, ics.text, 'text/calendar;charset=utf-8');
     toast('Calendar file made for ' + ics.count + ' pre-order' + (ics.count === 1 ? '' : 's') + '. Open it to add to Calendar.');
   }
-  function viewPreorders() {
-    const all = C.live(data.preorders), td = today(), s = C.preorderSummary(all, td);
-    let list = all.slice();
+  // The pre-orders picked by the Open / Received / All filter, soonest delivery first.
+  function shownPreorders() {
+    let list = C.live(data.preorders);
     if (ui.poFilter === 'open') list = list.filter(p => C.OUTSTANDING.includes(p.status || 'Ordered'));
     else if (ui.poFilter === 'done') list = list.filter(p => !C.OUTSTANDING.includes(p.status || 'Ordered'));
     list.sort((a, b) => (a.expectedDelivery || '9999').localeCompare(b.expectedDelivery || '9999') || (a.name || '').localeCompare(b.name || ''));
+    return list;
+  }
+  // v3.25: what Print / save PDF puts on paper, whichever view is on screen. Hidden on screen.
+  function preorderPrintHtml(list) {
+    const shown = { open: 'Open orders', done: 'Received / cancelled', all: 'All orders' }[ui.poFilter];
+    const total = list.reduce((n, p) => n + C.num(p.cost) * C.qty(p), 0), dep = list.reduce((n, p) => n + C.num(p.deposit), 0), units = list.reduce((n, p) => n + C.qty(p), 0);
+    return '<div class="printonly"><p>' + shown + ' · ' + list.length + ' order' + (list.length === 1 ? '' : 's') + ' · printed ' + today() + '</p><table class="poprint"><thead><tr><th>Model</th><th>Vendor</th><th>Order #</th><th class="num">Qty</th><th class="num">Each</th><th class="num">Total</th><th class="num">Deposit</th><th>Ordered</th><th>Expected</th><th>Status</th></tr></thead><tbody>' +
+      list.map(p => '<tr><td><b>' + esc(p.name) + '</b><div>' + esc([p.type, p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(p.vendor) + '</td><td>' + esc(p.orderNumber) + '</td><td class="num">' + C.qty(p) + '</td><td class="num">' + money(p.cost) + '</td><td class="num">' + money(C.num(p.cost) * C.qty(p)) + '</td><td class="num">' + (C.num(p.deposit) ? money(p.deposit) : '') + '</td><td class="nw">' + esc(p.dateOrdered) + '</td><td class="nw">' + esc(p.expectedDelivery) + '</td><td>' + esc(p.status || 'Ordered') + '</td></tr>').join('') +
+      '<tr class="pototal"><td colspan="3"><b>Total</b></td><td class="num"><b>' + units + '</b></td><td></td><td class="num"><b>' + money(total) + '</b></td><td class="num"><b>' + money(dep) + '</b></td><td colspan="3">' + (ui.poFilter === 'open' ? '<b>Balance to pay ' + money(Math.max(0, total - dep)) + '</b>' : '') + '</td></tr></tbody></table></div>';
+  }
+  function viewPreorders() {
+    const td = today(), s = C.preorderSummary(data.preorders, td), list = shownPreorders();
     const cards = settings.preorderView !== 'list';
     const parts = list.map(p => {
       const q = C.qty(p), open = C.OUTSTANDING.includes(p.status || 'Ordered');
@@ -763,9 +775,9 @@
       const p = x.p;
       return '<tr><td><b>' + esc(p.name) + '</b>' + x.own + '<div class="muted">' + x.sub + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + x.order + (x.link ? '<div>' + x.link + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * x.q) + x.cost + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + x.eta + '</td><td>' + x.status + '</td><td>' + x.actions + '</td></tr>';
     }).join('') + '</table></div>';
-    return '<div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders (' + s.units + ' units)</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total on order</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance still to pay</span></div><div class="stat"><b class="' + (s.overdue ? 'bad' : '') + '">' + s.overdue + '</b><span>Past expected date</span></div></div>' +
-      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><div class="seg viewtoggle" role="group" aria-label="View"><button class="btn small' + (cards ? ' primary' : '') + '" data-action="set-poview" data-v="cards" aria-pressed="' + cards + '">▦ Cards</button><button class="btn small' + (cards ? '' : ' primary') + '" data-action="set-poview" data-v="list" aria-pressed="' + !cards + '">☰ List</button></div><span class="spacer"></span><button class="btn" data-action="po-calendar" title="Calendar events with an alert ' + remindDays() + ' days before each expected delivery">📅 Add to Calendar</button><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
-      (list.length ? (cards ? cardsHtml() : listHtml()) : '<div class="empty">No pre-orders here yet.</div>');
+    return '<div class="noprint"><div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders (' + s.units + ' units)</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total on order</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance still to pay</span></div><div class="stat"><b class="' + (s.overdue ? 'bad' : '') + '">' + s.overdue + '</b><span>Past expected date</span></div></div>' +
+      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><div class="seg viewtoggle" role="group" aria-label="View"><button class="btn small' + (cards ? ' primary' : '') + '" data-action="set-poview" data-v="cards" aria-pressed="' + cards + '">▦ Cards</button><button class="btn small' + (cards ? '' : ' primary') + '" data-action="set-poview" data-v="list" aria-pressed="' + !cards + '">☰ List</button></div><span class="spacer"></span><button class="btn" data-action="po-print"' + (list.length ? '' : ' disabled') + '>🖨 Print / save PDF</button><button class="btn" data-action="po-csv"' + (list.length ? '' : ' disabled') + '>⬇︎ Export CSV</button><button class="btn" data-action="po-calendar" title="Calendar events with an alert ' + remindDays() + ' days before each expected delivery">📅 Add to Calendar</button><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
+      (list.length ? (cards ? cardsHtml() : listHtml()) : '<div class="empty">No pre-orders here yet.</div>') + '</div>' + preorderPrintHtml(list);
   }
   function preorderFormHtml(p) {
     const v = p || {};
@@ -1497,6 +1509,8 @@
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
     'set-cview'(el) { settings.collectionView = el.dataset.v === 'table' ? 'table' : 'cards'; saveSettings(); render(); },
+    'po-print'() { window.print(); },
+    'po-csv'() { download('rail-ledger-preorders-' + { open: 'open', done: 'received-cancelled', all: 'all' }[ui.poFilter] + '-' + today() + '.csv', C.recordsToCSV(shownPreorders(), C.PREORDER_COLUMNS)); },
     'set-poview'(el) { settings.preorderView = el.dataset.v === 'list' ? 'list' : 'cards'; saveSettings(); render(); },
     'tv-cols'() { showTvCols(); },
     'tv-sort'(el) { const tv = tvSettings(), k = el.dataset.key; saveTv({ sort: k, dir: tv.sort === k && tv.dir === 'asc' ? 'desc' : 'asc' }); renderResults(); },

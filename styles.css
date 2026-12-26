@@ -288,3 +288,11 @@ tr.lowrow td { background: color-mix(in srgb, #FFC7CE 35%, transparent); }
 .poopen { cursor: pointer; flex: 1; }
 .podetail { margin-top: 8px; font-size: .9rem; overflow-wrap: anywhere; }
 .pofoot { padding: 0 12px 12px; display: grid; gap: 8px; font-size: .9rem; }
+
+/* v3.25 pre-orders on paper / PDF */
+.printonly { display: none; }
+@media print {
+  .printonly { display: block; }
+  .poprint { font-size: 8pt; } .poprint th, .poprint td { padding: 3px 5px; } .poprint th { font-size: 7pt; }
+  .poprint .nw, .poprint .num { white-space: nowrap; } .poprint tr { break-inside: avoid; }
+}
