@@ -15,7 +15,7 @@
 
   /* ---------------- state ---------------- */
   function loadJSON(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v || fallback; } catch (e) { return fallback; } }
-  let data = C.withAssetIds(C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData()))));
+  let data = C.fixPreorderScale(C.withAssetIds(C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())))));
   let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, poRemindDays: 7, poRemindHidden: '', folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
   const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
@@ -25,7 +25,7 @@
     for (const t of Object.keys(d || {})) if (!(t in out) && Array.isArray(d[t])) out[t] = d[t].filter(r => r && r.id); // tables from a newer version
     return out;
   }
-  function persistLocal() { data = C.withAssetIds(data); try { updateSnapshot(); } catch (e) { /* ignore */ } try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
+  function persistLocal() { data = C.fixPreorderScale(C.withAssetIds(data)); try { updateSnapshot(); } catch (e) { /* ignore */ } try { localStorage.setItem(LS_DATA, JSON.stringify(data)); } catch (e) { toast('Could not save on this device (storage full?)'); } }
   function saveSettings() { try { localStorage.setItem(LS_SET, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
   function money(n) { return settings.currency + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200); }
@@ -386,6 +386,34 @@
     }
     return '<div' + cls + '><label for="' + id + '">' + esc(label) + '</label>' + input + '</div>';
   }
+  /* ---------- web link box (v3.26) ---------- */
+  // Once the box holds a web address it shows as a clickable link. "Change" brings the address back for editing.
+  const LINK_TEXT = 'CLICK HERE - WEBLINK';
+  function webLink(v) { v = String(v || '').trim(); if (!v || /\s/.test(v)) return ''; const u = C.safeUrl(v); return u && new URL(u).hostname.includes('.') ? u : ''; }
+  function urlFld(name, label, value) {
+    const u = webLink(value), id = 'f_' + name;
+    return '<div class="wide urlfld"><label for="' + id + '">' + esc(label) + '</label>' +
+      '<input id="' + id + '" name="' + name + '" type="text" inputmode="url" value="' + esc(value) + '" placeholder="Paste or drop a web link here" autocomplete="off"' + (u ? ' hidden' : '') + '>' +
+      '<div class="urlbox"' + (u ? '' : ' hidden') + '><a href="' + esc(u) + '" title="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + LINK_TEXT + '</a><span class="spacer"></span><button type="button" class="btn small" data-action="url-change">Change</button><button type="button" class="btn small danger" data-action="url-clear" aria-label="Remove link">✕</button></div></div>';
+  }
+  function showUrl(box) {
+    const inp = $('input', box), u = webLink(inp.value), a = $('a', box);
+    if (u) { a.href = u; a.title = u; } else a.removeAttribute('href');
+    inp.hidden = !!u; $('.urlbox', box).hidden = !u;
+  }
+  function editUrl(box, clear) { const inp = $('input', box); if (clear) inp.value = ''; inp.hidden = false; $('.urlbox', box).hidden = true; inp.focus(); inp.select(); }
+  const urlBoxOf = e => e.target.closest && e.target.closest('.urlfld');
+  document.addEventListener('focusout', e => { const box = urlBoxOf(e); if (box && e.target.matches('input')) showUrl(box); });
+  document.addEventListener('input', e => { const box = urlBoxOf(e); if (box && e.inputType === 'insertFromPaste') showUrl(box); });
+  document.addEventListener('dragover', e => { if (urlBoxOf(e)) e.preventDefault(); });
+  document.addEventListener('drop', e => {
+    const box = urlBoxOf(e); if (!box) return;
+    const dt = e.dataTransfer, list = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#');
+    const u = webLink(list || dt.getData('text/plain'));
+    e.preventDefault(); // never leave the app to open what was dropped
+    if (!u) { toast('That is not a web link'); return; }
+    $('input', box).value = u; showUrl(box);
+  });
   /* ---------- pick lists (Manufacturer, Railroad / Railway, Era) ---------- */
   const PICK_LABEL = Object.fromEntries(C.PICK_LISTS);
   const ADD_NEW = '__add__';
@@ -758,7 +786,7 @@
         own: C.findDuplicates(data.items, p).length ? ' <span class="tag warn" title="You already own this product code">already own</span>' : '',
         sub: esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')),
         order: p.orderNumber ? '<div class="muted">Order # ' + esc(p.orderNumber) + '</div>' : '',
-        link: p.url ? linkTag(p.url, 'Vendor page ↗') : '',
+        link: p.url ? linkTag(p.url, LINK_TEXT) : '',
         cost: (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : ''),
         status: '<span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span>',
         actions: '<div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + (open && C.isDate(p.expectedDelivery) && p.expectedDelivery >= td ? '<button class="btn small" data-action="po-calendar" data-id="' + esc(p.id) + '" aria-label="Add to Calendar" title="Add to Calendar">📅</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div>'
@@ -785,7 +813,7 @@
     const scale = v.scale || (v.id ? '' : 'HO');
     return '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', scale, { options: SCALES, blank: !scale }) + '</div><div id="duphint"></div>' +
       '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
-      pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('orderNumber', 'Order #', v.orderNumber) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' + photosFieldset() +
+      pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('orderNumber', 'Order #', v.orderNumber) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + urlFld('url', 'Vendor website link', v.url) + '</div></fieldset>' + photosFieldset() +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
   }
   function editPreorder(id, prefill, fromWish) {
@@ -1511,6 +1539,8 @@
     'set-cview'(el) { settings.collectionView = el.dataset.v === 'table' ? 'table' : 'cards'; saveSettings(); render(); },
     'po-print'() { window.print(); },
     'po-csv'() { download('rail-ledger-preorders-' + { open: 'open', done: 'received-cancelled', all: 'all' }[ui.poFilter] + '-' + today() + '.csv', C.recordsToCSV(shownPreorders(), C.PREORDER_COLUMNS)); },
+    'url-change'(el) { editUrl(el.closest('.urlfld')); },
+    'url-clear'(el) { editUrl(el.closest('.urlfld'), true); },
     'set-poview'(el) { settings.preorderView = el.dataset.v === 'list' ? 'list' : 'cards'; saveSettings(); render(); },
     'tv-cols'() { showTvCols(); },
     'tv-sort'(el) { const tv = tvSettings(), k = el.dataset.key; saveTv({ sort: k, dir: tv.sort === k && tv.dir === 'asc' ? 'desc' : 'asc' }); renderResults(); },

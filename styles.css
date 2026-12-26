@@ -296,3 +296,8 @@ tr.lowrow td { background: color-mix(in srgb, #FFC7CE 35%, transparent); }
   .poprint { font-size: 8pt; } .poprint th, .poprint td { padding: 3px 5px; } .poprint th { font-size: 7pt; }
   .poprint .nw, .poprint .num { white-space: nowrap; } .poprint tr { break-inside: avoid; }
 }
+
+/* v3.26 web link box */
+.urlbox { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 9px; padding: 5px 10px; min-height: 42px; }
+.urlbox[hidden], .urlfld input[hidden] { display: none; }
+.urlbox a { font-weight: 600; }

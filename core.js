@@ -800,6 +800,14 @@
   }
   function withAssetIds(data, now) { const items = assignAssetIds(data && data.items, now); return items === (data && data.items) ? data : Object.assign({}, data, { items }); }
 
+  // v3.26: "Ho" / "ho" on pre-orders becomes "HO". The time only moves by 1 ms, so this beats the copy it corrects
+  // but never beats a real edit made on another device.
+  function fixPreorderScale(data) {
+    const bad = p => !p.deleted && typeof p.scale === 'string' && p.scale !== 'HO' && p.scale.trim().toUpperCase() === 'HO';
+    const list = (data && data.preorders) || [];
+    return list.some(bad) ? Object.assign({}, data, { preorders: list.map(p => bad(p) ? Object.assign({}, p, { scale: 'HO', updatedAt: (p.updatedAt || 0) + 1 }) : p) }) : data;
+  }
+
   /* ---------- UPC / EAN barcodes (v3.7) ---------- */
   // Digits only, leading zeros dropped, so a UPC-A read as EAN-13 ("0" + 12 digits) still matches.
   function normBarcode(s) { return String(s || '').replace(/\D/g, '').replace(/^0+/, ''); }
@@ -855,7 +863,7 @@
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
-    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder, photoIdsInUse,
+    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder, fixPreorderScale, photoIdsInUse,
     LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,
     normBarcode, looksLikeBarcode, sameBarcode, fmtAssetId, assignAssetIds, withAssetIds,
     CUSTOM_COLUMNS, CUSTOM_DEFAULT, customReport, customReportCSV
