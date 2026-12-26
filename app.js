@@ -42,7 +42,7 @@
     const old = data[table][i];
     data[table][i] = { id, deleted: true, updatedAt: Date.now() };
     persistLocal(); scheduleSync();
-    if (table === 'items') cleanupPhotos(old.photos || []);
+    if (table === 'items' || table === 'preorders') cleanupPhotos(old.photos || []);
   }
 
   /* ---------------- photos (IndexedDB + Drive) ---------------- */
@@ -127,8 +127,12 @@
       if (u) { img.src = u; img.hidden = false; const fb = img.parentElement.querySelector('.fb'); if (fb) fb.hidden = true; }
     });
   }
+  // Call this after the record is saved or removed. A received pre-order shares its photos with the model it became,
+  // so a photo that another record still uses is kept.
   function cleanupPhotos(photos) {
+    const used = C.photoIdsInUse(data);
     for (const p of photos) {
+      if (used.has(p.id)) continue;
       idb.del(p.id).catch(() => { });
       urlCache.delete(p.id);
       if (p.driveId && drive.hasToken()) drive.trash(p.driveId).catch(() => { });
@@ -285,13 +289,16 @@
       data = C.purgeTombstones(C.mergeData(data, remote), 90 * 86400000);
       if (found.length) addConflicts(found);
       // upload photos that only exist on this device
-      for (const it of C.live(data.items)) {
+      const photoRecs = C.live(data.items).concat(C.live(data.preorders)), uploaded = new Map();
+      for (const it of photoRecs) for (const p of (it.photos || [])) if (p.driveId) uploaded.set(p.id, p.driveId);
+      for (const it of photoRecs) {
         let changed = false;
         for (const p of (it.photos || [])) {
           if (p.driveId) continue;
+          if (uploaded.has(p.id)) { p.driveId = uploaded.get(p.id); changed = true; continue; } // shared with a received pre-order
           let blob = null; try { blob = await idb.get(p.id); } catch (e) { /* ignore */ }
           if (!blob) continue;
-          p.driveId = await drive.uploadPhoto(folderId, p.id + '.jpg', blob); changed = true;
+          p.driveId = await drive.uploadPhoto(folderId, p.id + '.jpg', blob); uploaded.set(p.id, p.driveId); changed = true;
         }
         if (changed) it.updatedAt = Date.now();
       }
@@ -596,7 +603,6 @@
 
   function itemFormHtml(i) {
     const v = i || {};
-    const draftPhotos = ui.draft.photos;
     return datalist('dl_scale', SCALES) + datalist('dl_loc', uniq(C.live(data.items).map(x => x.location).concat(C.listValues(data, 'location')))) +
       '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) +
       pickFld('railroad', 'Railroad / Railway', v.railroad, 'railroad') + fld('roadNumber', 'Road number', v.roadNumber) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + pickFld('era', 'Era', v.era, 'era') + fld('livery', 'Livery / paint scheme', v.livery) +
@@ -608,15 +614,19 @@
       '<fieldset data-show="rolling"' + (typeShows(v.type).rolling ? '' : ' hidden') + '><legend>Length and weight</legend><div class="grid">' + fld('carLength', 'Body length (inches)', v.carLength, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('carWeight', 'Actual weight (oz)', v.carWeight, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + '<div class="wide" id="wtcalc">' + weightHtml(v) + '</div></div><p class="muted" style="margin:6px 0 0">Measure the body end to end, not counting the couplers. For cars, the NMRA recommended weight fills in by itself from the scale and length. The Trains page adds these up.</p></fieldset>' +
       '<fieldset><legend>DCC</legend><div class="grid">' + pickFld('dccSound', 'DCC / sound', v.dccSound, 'dccSound') + fld('decoderVersion', 'Decoder version #', v.decoderVersion) + pickFld('decoder', 'Decoder brand', v.decoder, 'decoder') + pickFld('decoderType', 'Decoder type', v.decoderType, 'decoderType') + fld('dccAddress', 'Loco address', v.dccAddress) + '<div class="wide" id="addrhint">' + addrHint(v.dccAddress, v.id) + '</div>' + fld('cvsText', 'CV settings: one per line, e.g. CV3=10 # acceleration', C.cvsToText(v.cvs), { textarea: true, rows: 5, wide: true }) + '</div></fieldset>' +
       '<fieldset><legend>Service schedule</legend><div class="grid">' + fld('serviceIntervalMonths', 'Service every (months)', v.serviceIntervalMonths, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('lastServiced', 'Last serviced', v.lastServiced, { type: 'date' }) + '</div></fieldset>' +
-      '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(draftPhotos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>' +
+      photosFieldset() +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
   }
+  function photosFieldset() { return '<fieldset><legend>Photos</legend><div class="photos" id="formphotos">' + photoThumbs(ui.draft.photos) + '</div><label class="btn small" style="cursor:pointer">📷 Add photos<input id="photoinput" type="file" accept="image/*" multiple hidden></label> <span class="muted" id="photomsg"></span></fieldset>'; }
   function photoThumbs(list) { return list.map((p, idx) => '<div class="ph"><span class="fb"></span>' + photoImg(p) + '<button type="button" class="x" data-action="photo-remove" data-idx="' + idx + '" aria-label="Remove photo">✕</button></div>').join(''); }
 
+  function photoDraft(src) {
+    return { photos: (src.photos || []).map(p => Object.assign({}, p)), added: [], saved: false, cancel() { if (!this.saved) this.added.forEach(p => { idb.del(p.id).catch(() => { }); urlCache.delete(p.id); }); } };
+  }
   function editItem(id, prefill) {
     const existing = id ? find('items', id) : null;
     const src = existing || prefill || {};
-    ui.draft = { photos: (src.photos || []).map(p => Object.assign({}, p)), added: [], saved: false, cancel() { if (!this.saved) this.added.forEach(p => { idb.del(p.id).catch(() => { }); urlCache.delete(p.id); }); } };
+    ui.draft = photoDraft(src);
     formDialog(existing ? 'Edit model' : 'Add model', 'item', existing ? existing.id : '', itemFormHtml(src));
   }
   function saveItem(form) {
@@ -628,11 +638,9 @@
     for (const k of ['purchasePrice', 'currentValue', 'replacementValue', 'serviceIntervalMonths', 'carLength', 'carWeight']) rec[k] = numOrBlank(f[k]);
     if (!sh.rolling) { rec.carLength = ''; rec.carWeight = ''; }
     rec.cvs = C.parseCVs(f.cvsText);
-    // removed photos: clean up; kept/added photos persist
-    const keep = new Set(ui.draft.photos.map(p => p.id));
-    cleanupPhotos(((existing && existing.photos) || []).filter(p => !keep.has(p.id)));
     rec.photos = ui.draft.photos; ui.draft.saved = true;
-    upsert('items', rec); dlg.close(); render(); toast('Saved');
+    upsert('items', rec); cleanupPhotos((existing && existing.photos) || []); // drops only the photos that were removed
+    dlg.close(); render(); toast('Saved');
   }
 
   /* ---------------- install helper (v3.16) ---------------- */
@@ -726,36 +734,59 @@
     if (ui.poFilter === 'open') list = list.filter(p => C.OUTSTANDING.includes(p.status || 'Ordered'));
     else if (ui.poFilter === 'done') list = list.filter(p => !C.OUTSTANDING.includes(p.status || 'Ordered'));
     list.sort((a, b) => (a.expectedDelivery || '9999').localeCompare(b.expectedDelivery || '9999') || (a.name || '').localeCompare(b.name || ''));
-    const rows = list.map(p => {
+    const cards = settings.preorderView !== 'list';
+    const parts = list.map(p => {
       const q = C.qty(p), open = C.OUTSTANDING.includes(p.status || 'Ordered');
       let eta = esc(p.expectedDelivery || '');
       if (open && C.isDate(p.expectedDelivery)) { const d = C.daysBetween(td, p.expectedDelivery); eta += d < 0 ? ' <span class="tag bad">' + (-d) + 'd late</span>' : d <= 30 ? ' <span class="tag warn">in ' + d + 'd</span>' : ''; }
-      const own = C.findDuplicates(data.items, p).length ? ' <span class="tag warn" title="You already own this product code">already own</span>' : '';
-      return '<tr><td><b>' + esc(p.name) + '</b>' + own + '<div class="muted">' + esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')) + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + (p.url ? '<div>' + linkTag(p.url, 'Vendor page ↗') + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * q) + (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : '') + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + eta + '</td><td><span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span></td><td><div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + (open && C.isDate(p.expectedDelivery) && p.expectedDelivery >= td ? '<button class="btn small" data-action="po-calendar" data-id="' + esc(p.id) + '" aria-label="Add to Calendar" title="Add to Calendar">📅</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div></td></tr>';
-    }).join('');
+      return {
+        p, q, eta,
+        own: C.findDuplicates(data.items, p).length ? ' <span class="tag warn" title="You already own this product code">already own</span>' : '',
+        sub: esc([p.manufacturer, p.productCode, p.scale].filter(Boolean).join(' · ')),
+        order: p.orderNumber ? '<div class="muted">Order # ' + esc(p.orderNumber) + '</div>' : '',
+        link: p.url ? linkTag(p.url, 'Vendor page ↗') : '',
+        cost: (q > 1 ? '<div class="muted">' + q + ' × ' + money(p.cost) + '</div>' : '') + (C.num(p.deposit) ? '<div class="muted">deposit ' + money(p.deposit) + '</div>' : ''),
+        status: '<span class="tag ' + (p.status === 'Received' ? 'ok' : p.status === 'Delayed' ? 'warn' : p.status === 'Cancelled' ? 'bad' : '') + '">' + esc(p.status || 'Ordered') + '</span>',
+        actions: '<div class="actions">' + (open ? '<button class="btn small" data-action="receive-preorder" data-id="' + esc(p.id) + '">Received</button>' : '') + (open && C.isDate(p.expectedDelivery) && p.expectedDelivery >= td ? '<button class="btn small" data-action="po-calendar" data-id="' + esc(p.id) + '" aria-label="Add to Calendar" title="Add to Calendar">📅</button>' : '') + '<button class="btn small" data-action="edit-preorder" data-id="' + esc(p.id) + '">Edit</button><button class="btn small danger" data-action="delete-preorder" data-id="' + esc(p.id) + '" aria-label="Delete">✕</button></div>'
+      };
+    });
+    // v3.23: cards show the photo; the list stays text only.
+    const cardsHtml = () => '<div class="cards">' + parts.map(x => {
+      const p = x.p, ph = (p.photos || [])[0];
+      return '<div class="card pocard"><div class="poopen" tabindex="0" role="button" data-action="edit-preorder" data-id="' + esc(p.id) + '"><div class="thumb"><span class="fb">' + iconFor(p.type) + '</span>' + (ph ? photoImg(ph) : '') + '</div><div class="body"><div class="t">' + esc(p.name) + '</div><div class="s">' + x.sub + '</div>' + x.status + x.own +
+        '<div class="podetail">' + (p.vendor ? '<div>' + esc(p.vendor) + '</div>' : '') + x.order + '<div><b>' + money(C.num(p.cost) * x.q) + '</b></div>' + x.cost + (p.dateOrdered ? '<div class="muted">Ordered ' + esc(p.dateOrdered) + '</div>' : '') + (x.eta ? '<div>Expected ' + x.eta + '</div>' : '') + '</div></div></div>' +
+        '<div class="pofoot">' + (x.link ? '<div>' + x.link + '</div>' : '') + x.actions + '</div></div>';
+    }).join('') + '</div>';
+    const listHtml = () => '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Cost</th><th>Ordered</th><th>Expected</th><th>Status</th><th></th></tr>' + parts.map(x => {
+      const p = x.p;
+      return '<tr><td><b>' + esc(p.name) + '</b>' + x.own + '<div class="muted">' + x.sub + '</div></td><td>' + esc(p.type) + '</td><td>' + esc(p.vendor) + x.order + (x.link ? '<div>' + x.link + '</div>' : '') + '</td><td class="num">' + money(C.num(p.cost) * x.q) + x.cost + '</td><td>' + esc(p.dateOrdered) + '</td><td>' + x.eta + '</td><td>' + x.status + '</td><td>' + x.actions + '</td></tr>';
+    }).join('') + '</table></div>';
     return '<div class="stats"><div class="stat"><b>' + s.count + '</b><span>Open orders (' + s.units + ' units)</span></div><div class="stat"><b>' + money(s.total) + '</b><span>Total on order</span></div><div class="stat"><b>' + money(s.deposits) + '</b><span>Deposits paid</span></div><div class="stat"><b>' + money(s.balance) + '</b><span>Balance still to pay</span></div><div class="stat"><b class="' + (s.overdue ? 'bad' : '') + '">' + s.overdue + '</b><span>Past expected date</span></div></div>' +
-      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><span class="spacer"></span><button class="btn" data-action="po-calendar" title="Calendar events with an alert ' + remindDays() + ' days before each expected delivery">📅 Add to Calendar</button><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
-      (list.length ? '<div class="tablewrap"><table><tr><th>Model</th><th>Type</th><th>Vendor</th><th class="num">Cost</th><th>Ordered</th><th>Expected</th><th>Status</th><th></th></tr>' + rows + '</table></div>' : '<div class="empty">No pre-orders here yet.</div>');
+      '<div class="toolbar"><select data-filter="poFilter" aria-label="Filter"><option value="open"' + (ui.poFilter === 'open' ? ' selected' : '') + '>Open orders</option><option value="done"' + (ui.poFilter === 'done' ? ' selected' : '') + '>Received / cancelled</option><option value="all"' + (ui.poFilter === 'all' ? ' selected' : '') + '>All</option></select><div class="seg viewtoggle" role="group" aria-label="View"><button class="btn small' + (cards ? ' primary' : '') + '" data-action="set-poview" data-v="cards" aria-pressed="' + cards + '">▦ Cards</button><button class="btn small' + (cards ? '' : ' primary') + '" data-action="set-poview" data-v="list" aria-pressed="' + !cards + '">☰ List</button></div><span class="spacer"></span><button class="btn" data-action="po-calendar" title="Calendar events with an alert ' + remindDays() + ' days before each expected delivery">📅 Add to Calendar</button><button class="btn primary" data-action="add-preorder">＋ Add pre-order</button></div>' +
+      (list.length ? (cards ? cardsHtml() : listHtml()) : '<div class="empty">No pre-orders here yet.</div>');
   }
   function preorderFormHtml(p) {
     const v = p || {};
-    return datalist('dl_scale', SCALES) +
-      '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', v.scale, { list: 'dl_scale' }) + '</div><div id="duphint"></div>' +
+    // A new pre-order starts at HO. One saved earlier with no scale keeps showing blank until you pick one.
+    const scale = v.scale || (v.id ? '' : 'HO');
+    return '<div class="grid">' + fld('name', 'Name / model *', v.name, { required: true, wide: true }) + fld('type', 'Type', v.type, { options: C.TYPES }) + pickFld('manufacturer', 'Manufacturer', v.manufacturer, 'manufacturer') + pickFld('productLine', 'Product line', v.productLine, 'productLine') + fld('productCode', 'Product code', v.productCode) + fld('upc', 'UPC / barcode', v.upc, { inputmode: 'numeric' }) + fld('scale', 'Scale', scale, { options: SCALES, blank: !scale }) + '</div><div id="duphint"></div>' +
       '<fieldset><legend>Order</legend><div class="grid">' + fld('cost', 'Cost each', v.cost, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) + fld('quantity', 'Quantity', v.quantity == null ? 1 : v.quantity, { type: 'number', min: 1, step: 1, inputmode: 'numeric' }) + fld('deposit', 'Deposit paid (total)', v.deposit, { type: 'number', step: '0.01', min: 0, inputmode: 'decimal' }) +
-      pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' +
+      pickFld('vendor', 'Vendor', v.vendor, 'vendor') + fld('orderNumber', 'Order #', v.orderNumber) + fld('dateOrdered', 'Date ordered', v.dateOrdered == null ? today() : v.dateOrdered, { type: 'date' }) + fld('expectedDelivery', 'Expected delivery', v.expectedDelivery, { type: 'date' }) + fld('status', 'Status', v.status || 'Ordered', { options: C.PREORDER_STATUSES, blank: false }) + fld('url', 'Vendor website link', v.url, { inputmode: 'url', wide: true }) + '</div></fieldset>' + photosFieldset() +
       '<div class="grid" style="margin-top:12px">' + fld('notes', 'Notes', v.notes, { textarea: true, wide: true }) + '</div>';
   }
   function editPreorder(id, prefill, fromWish) {
     const p = id ? find('preorders', id) : null;
+    ui.draft = photoDraft(p || prefill || {});
     formDialog(p ? 'Edit pre-order' : 'Add pre-order', 'preorder', p ? p.id : '', preorderFormHtml(p || prefill), fromWish ? 'data-from-wish="' + esc(fromWish) + '"' : '');
   }
   function savePreorder(form) {
     const f = resolvePicks(form, formValues(form)), id = form.dataset.id, existing = id ? find('preorders', id) : null;
     const rec = Object.assign({ id: C.uid(), createdAt: Date.now() }, existing || {});
-    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'vendor', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
+    for (const k of ['name', 'type', 'manufacturer', 'productLine', 'productCode', 'upc', 'scale', 'vendor', 'orderNumber', 'dateOrdered', 'expectedDelivery', 'status', 'notes']) rec[k] = (f[k] || '').trim();
     rec.url = C.safeUrl(f.url); rec.cost = numOrBlank(f.cost); rec.deposit = numOrBlank(f.deposit); rec.quantity = Math.max(1, Math.floor(C.num(f.quantity)) || 1);
     if (!rec.status) rec.status = 'Ordered';
-    upsert('preorders', rec);
+    rec.photos = ui.draft.photos; ui.draft.saved = true;
+    upsert('preorders', rec); cleanupPhotos((existing && existing.photos) || []);
     if (form.dataset.fromWish) remove('wishlist', form.dataset.fromWish);
     dlg.close(); render(); toast('Saved');
   }
@@ -1348,7 +1379,7 @@
     if (ui.view === 'collection') renderResults();
     if (ui.view === 'shop') renderShop();
     if (ui.view === 'reports' && ui.report === 'custom') renderCustom();
-    if (ui.view === 'reports' && ui.report === 'insurance') hydratePhotos($('#main'));
+    if (ui.view === 'preorders' || (ui.view === 'reports' && ui.report === 'insurance')) hydratePhotos($('#main'));
     if (ui.view === 'reports' && ui.report === 'value') wireValueChart();
     if (ui.view === 'labels') renderLabelList();
     renderChip();
@@ -1464,6 +1495,7 @@
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
     'set-cview'(el) { settings.collectionView = el.dataset.v === 'table' ? 'table' : 'cards'; saveSettings(); render(); },
+    'set-poview'(el) { settings.preorderView = el.dataset.v === 'list' ? 'list' : 'cards'; saveSettings(); render(); },
     'tv-cols'() { showTvCols(); },
     'tv-sort'(el) { const tv = tvSettings(), k = el.dataset.key; saveTv({ sort: k, dir: tv.sort === k && tv.dir === 'asc' ? 'desc' : 'asc' }); renderResults(); },
     'tv-all'() { saveTv({ cols: C.CUSTOM_COLUMNS.map(x => x[0]) }); $$('[data-tvcol]').forEach(b => { b.checked = true; }); renderResults(); },
@@ -1547,6 +1579,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.closest && e.target.closest('.pickadd')) { e.preventDefault(); pickAdd(e.target.name.replace(/__new$/, '')); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.card[data-action], tr.rowlink')) { e.preventDefault(); showItem(e.target.dataset.id); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.poopen')) { e.preventDefault(); editPreorder(e.target.dataset.id); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.traincard')) { e.preventDefault(); editTrain(e.target.dataset.id); }
     if (e.key === 'Enter' && e.target.id === 'trq') e.preventDefault();
   });

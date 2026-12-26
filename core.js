@@ -27,7 +27,7 @@
   ];
   const PREORDER_COLUMNS = [
     ['name', 'Name'], ['type', 'Type'], ['manufacturer', 'Manufacturer'], ['productLine', 'Product line'], ['productCode', 'Product code'], ['upc', 'UPC / barcode'], ['scale', 'Scale'],
-    ['cost', 'Cost each'], ['quantity', 'Quantity'], ['deposit', 'Deposit paid'], ['vendor', 'Vendor'],
+    ['cost', 'Cost each'], ['quantity', 'Quantity'], ['deposit', 'Deposit paid'], ['vendor', 'Vendor'], ['orderNumber', 'Order #'],
     ['dateOrdered', 'Date ordered'], ['expectedDelivery', 'Expected delivery'], ['status', 'Status'], ['url', 'Website link'], ['notes', 'Notes']
   ];
   const WISHLIST_COLUMNS = [
@@ -616,7 +616,7 @@
     vendor: ['vendor', 'sellerstore', 'seller', 'retailer', 'shop', 'store', 'supplier', 'boughtfrom'], location: ['location', 'storagelocation', 'storage', 'box', 'storagebox'],
     dccAddress: ['dccaddress', 'address', 'loco address', 'locoaddress'], decoder: ['decoder', 'decoderbrand', 'dccmanufacturer'], decoderType: ['decodertype'], decoderVersion: ['decoderversion', 'decoderversionno', 'decoderversion#', 'firmware'], cvs: ['cvs', 'cv', 'cvsettings'],
     serviceIntervalMonths: ['serviceintervalmonths', 'serviceinterval', 'serviceevery'], lastServiced: ['lastserviced', 'lastservice', 'serviced'], notes: ['notes', 'note', 'comments', 'remarks'],
-    cost: ['costeach', 'cost', 'price', 'unitprice', 'unitcost'], deposit: ['depositpaid', 'deposit'], dateOrdered: ['dateordered', 'ordered', 'orderdate'],
+    cost: ['costeach', 'cost', 'price', 'unitprice', 'unitcost'], deposit: ['depositpaid', 'deposit'], orderNumber: ['order', 'ordernumber', 'orderno', 'ordernum', 'orderid'], dateOrdered: ['dateordered', 'ordered', 'orderdate'],
     expectedDelivery: ['expecteddelivery', 'expected', 'eta', 'delivery', 'duedate', 'expecteddate'], status: ['status'], url: ['websitelink', 'website', 'url', 'link'],
     price: ['price', 'cost', 'rrp'], priority: ['priority'],
     assetId: ['assetid', 'asset', 'inventoryid'], upc: ['upcbarcode', 'upcean', 'upc', 'ean', 'barcode'], productLine: ['productline', 'line', 'series'],
@@ -678,8 +678,14 @@
     return {
       id: uid(), updatedAt: Date.now(), name: p.name || '', type: p.type || '', manufacturer: p.manufacturer || '', productCode: p.productCode || '',
       scale: p.scale || '', quantity: qty(p), purchaseDate: today, purchasePrice: num(p.cost), replacementValue: num(p.cost),
-      productLine: p.productLine || '', upc: p.upc || '', vendor: p.vendor || '', notes: p.notes || '', photos: []
+      productLine: p.productLine || '', upc: p.upc || '', vendor: p.vendor || '', notes: p.notes || '', photos: (p.photos || []).map(ph => Object.assign({}, ph))
     };
+  }
+  // Ids of every photo that a model or pre-order still uses (v3.23).
+  function photoIdsInUse(data) {
+    const ids = new Set();
+    for (const t of ['items', 'preorders']) for (const r of live(data && data[t])) for (const p of (r.photos || [])) ids.add(p.id);
+    return ids;
   }
 
   /* ---------- QR labels (v3.5) ---------- */
@@ -849,7 +855,7 @@
     num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
-    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder,
+    parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder, photoIdsInUse,
     LABEL_SHEET, PER_SHEET, labelSlots, labelLink, parseLabelLink, sameLocation, itemsAt, locationCounts, ownSearch,
     normBarcode, looksLikeBarcode, sameBarcode, fmtAssetId, assignAssetIds, withAssetIds,
     CUSTOM_COLUMNS, CUSTOM_DEFAULT, customReport, customReportCSV

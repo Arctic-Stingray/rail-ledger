@@ -282,3 +282,9 @@ label.inline input { width: auto; min-height: 0; }
 .qtybox { display: inline-flex; align-items: center; gap: 8px; }
 .qtybox b { min-width: 2ch; text-align: center; }
 tr.lowrow td { background: color-mix(in srgb, #FFC7CE 35%, transparent); }
+
+/* v3.23 pre-order cards */
+.pocard { cursor: default; }
+.poopen { cursor: pointer; flex: 1; }
+.podetail { margin-top: 8px; font-size: .9rem; overflow-wrap: anywhere; }
+.pofoot { padding: 0 12px 12px; display: grid; gap: 8px; font-size: .9rem; }

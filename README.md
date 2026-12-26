@@ -96,6 +96,7 @@ Records merge per item, and the most recent edit wins. If two people edit the **
 - **Install helper (3.16):** a bar in browser tabs offers one-click **Install** on Chrome/Edge or **Show me how** on Safari. **Settings ▸ Install on your devices** has the address, Copy/Send link and a QR code.
 - **Phone and iPad layout (3.17, 3.20):** on an iPhone a bottom tab bar shows Collection, Shop check, Pre-orders and Service, and **☰ More** opens the rest. An iPad held upright also gets a bottom bar, with Trains, Parts, Labels and Settings under **☰ More**.
 - **Weekly Drive backups (3.18):** while signed in, the app saves a dated copy of the collection once a week in a **Backups** folder inside the Rail Ledger Drive folder and keeps the last 8. **Settings ▸ 💾 Back up to Drive now** makes one on demand. To restore, download one and use **Restore backup**.
+- **Pre-order cards and photos (3.23):** pre-orders have a Scale drop-down (starts at HO), an Order # box and photos. **▦ Cards** shows the photo and **☰ List** does not. A received pre-order passes its photos to the new model.
 - **Quick photo (3.18, 3.21):** press and hold a collection card for 3 seconds, or tap **📷 Photo** in a model. On iPad and iPhone choose **📷 Take photo** or **🖼 Choose photo**; on a Mac it opens the file picker.
 - **Possible duplicates (Reports):** models with the same maker and product code, or the same UPC.
 - **Insurance valuation:** high-value items list Asset IDs and a photo (untick **Show photos** for a shorter printout).
