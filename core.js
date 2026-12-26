@@ -832,19 +832,19 @@
 
   // v3.22: bulk photo import. "INV-00012 front.jpg" or "inv-12.png" -> INV-00012
   function assetIdFromName(name) { const m = /^\s*INV[-_ ]?0*(\d{1,7})(?!\d)/i.exec(String(name || '')); return m ? 'INV-' + m[1].padStart(5, '0') : ''; }
-  // A photo pack is { type: 'rail-ledger-photos', photos: [{ assetId, image: 'data:image/jpeg;base64,...', source }] }
+  // A photo pack is { type: 'rail-ledger-photos', photos: [{ assetId or preorderId, image: 'data:image/jpeg;base64,...', source }] }
   function parsePhotoPack(obj) {
     if (!obj || obj.type !== 'rail-ledger-photos' || !Array.isArray(obj.photos)) return null;
-    return obj.photos.filter(p => p && /^data:image\/(jpeg|png|webp);base64,/.test(p.image)).map(p => ({ assetId: assetIdFromName(p.assetId), image: p.image, source: safeUrl(p.source) || '' }));
+    return obj.photos.filter(p => p && /^data:image\/(jpeg|png|webp);base64,/.test(p.image)).map(p => ({ assetId: assetIdFromName(p.assetId), preorderId: String(p.preorderId || ''), image: p.image, source: safeUrl(p.source) || '' }));
   }
-  // One photo per model, and never on a model that already has one.
-  function planPhotoImport(items, entries) {
-    const byId = new Map(live(items).filter(i => i.assetId).map(i => [i.assetId, i])), used = new Set(), out = { add: [], hasPhoto: 0, unmatched: 0 };
+  // One photo per model or pre-order, and never on one that already has a photo.
+  function planPhotoImport(items, entries, preorders) {
+    const byId = new Map(live(items).filter(i => i.assetId).map(i => [i.assetId, i])), poById = new Map(live(preorders).map(p => [p.id, p])), used = new Set(), out = { add: [], hasPhoto: 0, unmatched: 0 };
     for (const entry of entries) {
-      const it = byId.get(entry.assetId);
+      const po = !!entry.preorderId, it = po ? poById.get(entry.preorderId) : byId.get(entry.assetId);
       if (!it) out.unmatched++;
       else if ((it.photos || []).length || used.has(it.id)) out.hasPhoto++;
-      else { used.add(it.id); out.add.push({ id: it.id, entry }); }
+      else { used.add(it.id); out.add.push({ table: po ? 'preorders' : 'items', id: it.id, entry }); }
     }
     return out;
   }

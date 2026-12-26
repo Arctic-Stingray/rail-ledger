@@ -211,7 +211,7 @@ All of these are in **Settings ▸ Import and export**.
 | Button | What it does |
 | --- | --- |
 | **Import models (CSV)**, **Import pre-orders (CSV)**, **Import wish list (CSV)** | Adds rows from a spreadsheet saved as CSV. Common headings such as Name, Maker, Cat No, Scale, Qty and Price Paid are recognised. Import only adds records and never overwrites existing ones. |
-| **Add photos to many models** | Adds one photo each to many models at once. Choose a photo pack file (.json), or picture files whose names start with the Asset ID, such as `INV-00012.jpg`. Models that already have a photo are skipped. |
+| **Add photos to many models or pre-orders** | Adds one photo each to many models at once. Choose a photo pack file (.json), or picture files whose names start with the Asset ID, such as `INV-00012.jpg`. A photo pack can also hold photos for pre-orders. Anything that already has a photo is skipped. |
 | **Export models**, **Export pre-orders**, **Export wish list** | Saves that list as a CSV file you can open in Numbers or Excel. |
 | **Full backup (JSON)** | Saves everything in one file. |
 | **Restore backup** | Merges a backup file into the collection. Newer edits win, so it will not wipe recent changes. |

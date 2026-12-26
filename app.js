@@ -83,7 +83,7 @@
     return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality));
   }
 
-  // v3.22: add photos to many models at once. Takes a photo pack (.json) or picture files whose names start with the Asset ID.
+  // v3.22: add photos to many models at once (v3.24: and to pre-orders, from a photo pack). Takes a photo pack (.json) or picture files whose names start with the Asset ID.
   async function importPhotos(files) {
     if (!files.length) return;
     let entries = [], bad = 0;
@@ -92,23 +92,25 @@
         try { const list = C.parsePhotoPack(JSON.parse(await f.text())); if (!list) throw new Error('bad'); entries = entries.concat(list); } catch (e) { bad++; }
       } else entries.push({ assetId: C.assetIdFromName(f.name), file: f });
     }
-    const plan = C.planPhotoImport(data.items, entries);
-    if (!plan.add.length) return toast(bad ? 'That is not a Rail Ledger photo pack.' : 'No photos to add. ' + plan.hasPhoto + ' already have one, ' + plan.unmatched + ' did not match an Asset ID.');
-    if (!confirm('Add photos to ' + plan.add.length + ' model' + (plan.add.length === 1 ? '' : 's') + '?' + (plan.hasPhoto ? '\n' + plan.hasPhoto + ' skipped: the model already has a photo.' : '') + (plan.unmatched ? '\n' + plan.unmatched + ' skipped: no model with that Asset ID.' : ''))) return;
-    let done = 0, failed = 0;
-    for (const { id, entry } of plan.add) {
+    const plan = C.planPhotoImport(data.items, entries, data.preorders);
+    if (!plan.add.length) return toast(bad ? 'That is not a Rail Ledger photo pack.' : 'No photos to add. ' + plan.hasPhoto + ' already have one, ' + plan.unmatched + ' did not match a model or pre-order.');
+    const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+    const what = list => [['items', 'model'], ['preorders', 'pre-order']].map(([t, word]) => [list.filter(x => x.table === t).length, word]).filter(([n]) => n).map(([n, word]) => count(n, word)).join(' and ');
+    if (!confirm('Add photos to ' + what(plan.add) + '?' + (plan.hasPhoto ? '\n' + plan.hasPhoto + ' skipped: already has a photo.' : '') + (plan.unmatched ? '\n' + plan.unmatched + ' skipped: no matching model or pre-order.' : ''))) return;
+    let failed = 0; const added = [];
+    for (const { table, id, entry } of plan.add) {
       try {
         const src = entry.file || await (await fetch(entry.image)).blob(), blob = await resizeImage(src, 1600, 0.82), ph = { id: C.uid(), driveId: '' };
         if (entry.source) ph.source = entry.source;
         await idb.put(ph.id, blob);
-        const i = find('items', id); // look it up again: a sync may have replaced the record meanwhile
+        const i = find(table, id); // look it up again: a sync may have replaced the record meanwhile
         if (!i || (i.photos || []).length) { idb.del(ph.id).catch(() => { }); continue; }
-        i.photos = [ph]; i.updatedAt = Date.now(); done++;
-        if (done % 10 === 0) toast('Adding photos… ' + done + ' of ' + plan.add.length);
+        i.photos = [ph]; i.updatedAt = Date.now(); added.push({ table });
+        if (added.length % 10 === 0) toast('Adding photos… ' + added.length + ' of ' + plan.add.length);
       } catch (err) { failed++; }
     }
     persistLocal(); scheduleSync(); render();
-    toast('Photos added to ' + done + ' model' + (done === 1 ? '' : 's') + (failed ? ', ' + failed + ' could not be read' : '') + (settings.signedIn ? '. Keep the app open while they upload to Drive.' : '.'));
+    toast((added.length ? 'Photos added to ' + what(added) : 'No photos added') + (failed ? ', ' + failed + ' could not be read' : '') + (settings.signedIn ? '. Keep the app open while they upload to Drive.' : '.'));
   }
 
   async function photoURL(p) {
@@ -1113,7 +1115,7 @@
       '<h3 class="section">Drop-down lists</h3><p class="muted">The choices offered in the model, pre-order and wish list forms. Changes sync to your other devices.</p><div class="row">' +
       C.PICK_LISTS.map(([k, label]) => '<button class="btn" data-action="pick-manage" data-list="' + k + '">' + esc(label) + ' (' + C.listValues(data, k).length + ')</button>').join('') + '</div>' +
       '<h3 class="section">Import and export</h3><div class="row">' +
-      '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button><button class="btn" data-action="import-photos">Add photos to many models</button></div><div class="row" style="margin-top:8px">' +
+      '<button class="btn" data-action="import-csv" data-kind="items">Import models (CSV)</button><button class="btn" data-action="import-csv" data-kind="preorders">Import pre-orders (CSV)</button><button class="btn" data-action="import-csv" data-kind="wishlist">Import wish list (CSV)</button><button class="btn" data-action="import-photos">Add photos to many models or pre-orders</button></div><div class="row" style="margin-top:8px">' +
       '<button class="btn" data-action="export-csv" data-kind="items">Export models</button><button class="btn" data-action="export-csv" data-kind="preorders">Export pre-orders</button><button class="btn" data-action="export-csv" data-kind="wishlist">Export wish list</button><button class="btn" data-action="export-json">Full backup (JSON)</button><button class="btn" data-action="import-json">Restore backup</button></div>' +
       '<p class="muted">CSV import recognises common headers (Name, Maker, Cat No, Scale, Qty, Price Paid…). Import adds records; it never overwrites existing ones.</p>' +
       '<input id="photopack" type="file" accept="image/*,.json,application/json" multiple hidden><input id="csvfile" type="file" accept=".csv,text/csv" hidden><input id="jsonfile" type="file" accept=".json,application/json" hidden>' +
