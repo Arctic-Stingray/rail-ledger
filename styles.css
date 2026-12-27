@@ -315,3 +315,30 @@ tr.lowrow td { background: color-mix(in srgb, #FFC7CE 35%, transparent); }
   .potable td.none { display: none; } .potable .pomodel, .potable .poact { flex: 1 0 100%; min-width: 0; }
   .potable td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
 }
+
+/* v3.28 settings cards */
+.setcards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.setcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); scroll-margin-top: 14px; }
+.setcard > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--radius); }
+.setcard > summary::-webkit-details-marker { display: none; }
+.setcard > summary:hover { background: color-mix(in srgb, var(--brand) 5%, transparent); }
+.setcard > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.setcard > summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 5px 5px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+.setcard[open] > summary::after { margin: 5px 5px 0; transform: rotate(-135deg); }
+.setcard[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
+.seticon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; font-size: 1.3rem; border-radius: 10px; background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.sethead { flex: 1; min-width: 0; }
+.sethead h2 { margin: 0; font-size: 1.08rem; line-height: 1.3; }
+.sethead .muted { display: block; font-size: .88rem; }
+.setbody { padding: 16px 18px; }
+.setbody > :first-child, .setsub > :first-child { margin-top: 0; }
+.setbody > :last-child, .setsub > :last-child { margin-bottom: 0; }
+.setbody .setsub + .setsub, .setbody > form.setsub { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.setsub h3 { margin: 0 0 10px; font-size: .98rem; }
+.setsub .muted { font-size: .9rem; }
+.setbody .btn { background: color-mix(in srgb, var(--brand) 4%, var(--panel)); }
+.setbody .btn.primary { background: var(--brand); }
+.setbody code { overflow-wrap: anywhere; }
+.setline { display: flex; gap: 8px; } .setline .btn { flex: none; }
+.setform { align-items: end; }
+@media (max-width: 600px) { .setcard > summary { padding: 12px 14px; gap: 12px; } .setbody { padding: 14px; } .setline { flex-direction: column; } .setline .btn { align-self: flex-start; } }
