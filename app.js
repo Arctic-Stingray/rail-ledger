@@ -18,7 +18,7 @@
   let data = C.fixPreorderScale(C.withAssetIds(C.seedLists(normalizeData(loadJSON(LS_DATA, C.emptyData())))));
   let settings = Object.assign({ currency: '$', highValue: 200, labelNudgeX: 0, labelNudgeY: 0, poRemindDays: 7, poRemindHidden: '', folderId: '', signedIn: false, lastSync: 0, email: '' }, loadJSON(LS_SET, {}));
   let conflicts = loadJSON(LS_CONFLICTS, []);
-  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
+  const ui = { view: 'collection', q: '', type: '', scale: '', sort: 'name', dupsOnly: false, poFilter: 'open', report: 'insurance', draft: null, importKind: '', status: { cls: '', text: '' }, shopq: '', labels: { kind: 'location', sel: { location: new Set(), item: new Set() }, q: '', start: 1, outline: false } };
 
   function normalizeData(d) {
     const out = C.emptyData(); for (const t of C.TABLES) out[t] = Array.isArray(d && d[t]) ? d[t].filter(r => r && r.id) : [];
@@ -508,9 +508,17 @@
     if (d.daysUntil <= 30) return '<span class="tag warn">Service in ' + d.daysUntil + 'd</span>';
     return '';
   }
+  // Duplicate units (v3.30): the filter lapses by itself once no record has a quantity of 2 or more.
+  function showingDups() { return ui.dupsOnly && C.duplicateUnits(data.items).units > 0; }
+  function dupUnitsHtml() {
+    const d = C.duplicateUnits(data.items); if (!d.units) return '';
+    const on = showingDups();
+    return '<div class="dupnote"><span>' + (on ? d.records + ' model' + (d.records === 1 ? '' : 's') + ', ' : 'includes ') + d.units + ' duplicate unit' + (d.units === 1 ? '' : 's') + '</span>' +
+      '<button class="btn small' + (on ? ' primary' : '') + '" data-action="toggle-dups">' + (on ? 'Show all' : 'Show duplicates') + '</button></div>';
+  }
   function filteredItems() {
-    const q = ui.q.trim().toLowerCase();
-    const list = C.live(data.items).filter(i => (!ui.type || i.type === ui.type) && (!ui.scale || i.scale === ui.scale) &&
+    const q = ui.q.trim().toLowerCase(), dups = showingDups();
+    const list = C.live(data.items).filter(i => (!dups || C.qty(i) > 1) && (!ui.type || i.type === ui.type) && (!ui.scale || i.scale === ui.scale) &&
       (!q || [i.name, i.manufacturer, i.productLine, i.productCode, i.upc, i.railroad, i.roadNumber, i.livery, i.location, i.notes, i.era, i.power, i.locoType, i.carClass, i.assetId, i.dccSound, i.dccAddress, i.vendor, i.decoder, i.decoderType].join(' ').toLowerCase().includes(q)));
     const by = {
       name: (a, b) => (a.name || '').localeCompare(b.name || ''),
@@ -524,7 +532,7 @@
     const all = C.live(data.items);
     const scales = uniq(all.map(i => i.scale)), types = uniq(all.map(i => i.type));
     const rep = C.insuranceReport(data.items, settings.highValue);
-    return '<div class="stats"><div class="stat"><b>' + rep.records + '</b><span>Records</span></div><div class="stat"><b>' + rep.units + '</b><span>Total units</span></div><div class="stat"><b>' + money(rep.value) + '</b><span>Estimated value</span></div></div>' +
+    return '<div class="stats"><div class="stat"><b>' + rep.records + '</b><span>Records</span></div><div class="stat"><b>' + rep.units + '</b><span>Total units</span>' + dupUnitsHtml() + '</div><div class="stat"><b>' + money(rep.value) + '</b><span>Estimated value</span></div></div>' +
       '<div class="toolbar"><input type="search" placeholder="Search name, maker, code, location…" value="' + esc(ui.q) + '" data-filter="q" aria-label="Search">' +
       '<select data-filter="type" aria-label="Type"><option value="">All types</option>' + types.map(t => '<option' + (t === ui.type ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
       '<select data-filter="scale" aria-label="Scale"><option value="">All scales</option>' + scales.map(t => '<option' + (t === ui.scale ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
@@ -538,9 +546,10 @@
     if (!C.live(data.items).length) { box.innerHTML = '<div class="empty"><p><b>Your collection is empty.</b></p><p>Add a model, or import a spreadsheet from Settings.</p><button class="btn primary" data-action="add-item">＋ Add your first model</button></div>'; return; }
     if (!list.length) { box.innerHTML = '<div class="empty">No models match your search.</div>'; return; }
     if (tableView()) return renderTable(box, list);
+    const dups = showingDups();
     box.innerHTML = '<div class="cards">' + list.map(i => {
       const ph = (i.photos || [])[0], q = C.qty(i);
-      return '<div class="card" tabindex="0" role="button" data-action="open-item" data-id="' + esc(i.id) + '"><div class="thumb"><span class="fb">' + iconFor(i.type) + '</span>' + (ph ? photoImg(ph) : '') + '</div><div class="body"><div class="t">' + esc(i.name) + (q > 1 ? ' <span class="muted">×' + q + '</span>' : '') + '</div><div class="s">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div>' +
+      return '<div class="card" tabindex="0" role="button" data-action="open-item" data-id="' + esc(i.id) + '"><div class="thumb"><span class="fb">' + iconFor(i.type) + '</span>' + (ph ? photoImg(ph) : '') + (dups ? '<span class="qtybadge">×' + q + '</span>' : '') + '</div><div class="body"><div class="t">' + esc(i.name) + (q > 1 && !dups ? ' <span class="muted">×' + q + '</span>' : '') + '</div><div class="s">' + esc([i.manufacturer, i.productCode].filter(Boolean).join(' · ')) + '</div>' +
         (i.scale ? '<span class="tag">' + esc(i.scale) + '</span>' : '') + (i.location ? '<span class="tag">📍 ' + esc(i.location) + '</span>' : '') + itemServiceTag(i) + '</div></div>';
     }).join('') + '</div>';
     hydratePhotos(box);
@@ -1549,6 +1558,8 @@
     'wish-to-preorder'(el) { const w = find('wishlist', el.dataset.id); if (!w) return; editPreorder(null, { name: w.name, type: w.type, manufacturer: w.manufacturer, productCode: w.productCode, scale: w.scale, cost: w.price, vendor: w.vendor, url: w.url, notes: w.notes }, w.id); },
     'set-report'(el) { ui.report = el.dataset.report; render(); },
     'set-cview'(el) { settings.collectionView = el.dataset.v === 'table' ? 'table' : 'cards'; saveSettings(); render(); },
+    // Both ways clear the search boxes, so the list always matches what the button says.
+    'toggle-dups'() { ui.dupsOnly = !showingDups(); ui.q = ''; ui.type = ''; ui.scale = ''; render(); },
     'po-print'() { window.print(); },
     'po-csv'() { download('rail-ledger-preorders-' + { open: 'open', done: 'received-cancelled', all: 'all' }[ui.poFilter] + '-' + today() + '.csv', C.recordsToCSV(shownPreorders(), C.PREORDER_COLUMNS)); },
     'url-change'(el) { editUrl(el.closest('.urlfld')); },

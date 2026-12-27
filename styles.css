@@ -67,6 +67,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
 .stat b { display: block; font-size: 1.4rem; } .stat span { color: var(--muted); font-size: .82rem; }
+.dupnote { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.qtybadge { position: absolute; top: 8px; right: 8px; z-index: 2; background: var(--accent); color: #1e2a32; font-size: 1rem; font-weight: 700; line-height: 1; padding: 6px 10px; border-radius: 99px; border: 2px solid #fff; }
 .empty { text-align: center; padding: 50px 20px; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); }
 .section { margin: 22px 0 8px; font-size: 1.05rem; }
 .muted { color: var(--muted); } .bad { color: var(--bad); } .ok { color: var(--ok); } .warn { color: var(--warn); }

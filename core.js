@@ -183,6 +183,12 @@
   }
   function qty(r) { const q = Math.floor(num(r.quantity)); return q > 0 ? q : 1; }
 
+  // Extra units: every car beyond the first on records with a quantity of 2 or more.
+  function duplicateUnits(items) {
+    const list = live(items).filter(i => qty(i) > 1);
+    return { records: list.length, units: list.reduce((n, i) => n + qty(i) - 1, 0) };
+  }
+
   function isDate(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s); }
   function parseDate(s) { return isDate(s) ? new Date(s + 'T00:00:00Z') : null; }
   function fmtDate(d) { return d.toISOString().slice(0, 10); }
@@ -860,7 +866,7 @@
   return {
     TABLES, RECORD_TABLES, assetIdFromName, parsePhotoPack, planPhotoImport, PICK_LISTS, PICK_SEED, listKey, listValues, onList, seedLists, valuesNotOnList, TYPES, CONDITIONS, LOCO_TYPES, CAR_TYPES, PREORDER_STATUSES, OUTSTANDING, PRIORITIES, ITEM_COLUMNS, PREORDER_COLUMNS, WISHLIST_COLUMNS,
     uid, emptyData, mergeTable, mergeData, purgeTombstones, stableStringify, live, syncBase, findConflicts,
-    num, qty, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
+    num, qty, duplicateUnits, isDate, addMonths, daysBetween, todayStr, serviceDue, NMRA_WEIGHT, OZ_TO_G, nmraWeightRow, recommendedWeight, detectDevice, appUrl, duplicateGroups, serviceReminders, scaleRatio, trainStats, normAddress, dccReport, addressUsers, TEST_PROBLEMS, testProblemLabel, lastTest, testLog, collectionTotals, snapshotRecord, snapshotChanged, valueSeries, ROSTER_KINDS, rosterGaps, PART_CATEGORIES, lowStock, backupName, backupPlan, WEIGHT_TOL_DEFAULT, weightTol, weightCheck, SERVICE_TASKS, serviceTasksFor, serviceTaskLabel, lastDoneByTask,
     insuranceReport, summaryBy, preorderSummary, preorderReminders, preorderICS, findDuplicates,
     parseCVs, cvsToText, cvsToCSV, cvsFromCSV,
     parseCSV, toCSV, recordsToCSV, importCSV, safeUrl, normalizeDateInput, itemFromPreorder, fixPreorderScale, photoIdsInUse,

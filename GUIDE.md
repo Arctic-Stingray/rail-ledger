@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.29. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.30. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -72,6 +72,7 @@ This is the list of everything you own.
 - **Drop-down lists:** most fields offer a list. If the value you want is missing, pick **＋ Add new…** and type it. It is added to the list for both devices.
 - **Cards or table:** switch between **▦ Cards** (photos) and **☰ Table** (rows). In table view, **☰ Columns** picks the columns, and tapping a heading sorts by it.
 - **Find:** use the search box (name, maker, code or location), the type and scale filters, and in Cards view the sort menu.
+- **Duplicate units:** when any model has a quantity of 2 or more, the **Total units** card says how many of your units are duplicates. Tap **Show duplicates** to see just those models, each with a ×2 or ×3 badge, and **Show all** to go back. The same model entered twice as two records is not counted here: see the possible duplicates report under Reports.
 - **Open a model:** tap it to see details, photos, CV settings and its service log. From there use **Edit**, **Clone** (copies it, handy for a second car of the same kind) or **Delete**.
 - **Duplicate warning:** if you type a product code you already own, the form shows “You already own…”.
 - Prices and values are **per unit**. Reports multiply by quantity.
