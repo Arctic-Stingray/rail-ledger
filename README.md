@@ -101,6 +101,7 @@ Records merge per item, and the most recent edit wins. If two people edit the **
 - **Web link box (3.26):** a link pasted or dropped into a pre-order's Vendor website link box becomes a clickable **CLICK HERE - WEBLINK**. Pre-orders with the scale typed or imported as “Ho” are corrected to HO.
 - **Pre-order list (3.27):** Vendor, Order # and Web link have their own columns. In windows under 1560 px wide, each order is a block of labelled facts.
 - **Settings cards (3.28):** each Settings section is a card that folds; the open and folded state is remembered per device. Import and export is grouped into Bring in, Send out, and Backup and restore.
+- **Update notice (3.29):** the **Update available. Tap to reload** box sits at the bottom of the left menu, or bottom left above the tab bar on phones and upright iPads.
 - **Quick photo (3.18, 3.21):** press and hold a collection card for 3 seconds, or tap **📷 Photo** in a model. On iPad and iPhone choose **📷 Take photo** or **🖼 Choose photo**; on a Mac it opens the file picker.
 - **Possible duplicates (Reports):** models with the same maker and product code, or the same UPC.
 - **Insurance valuation:** high-value items list Asset IDs and a photo (untick **Show photos** for a shorter printout).

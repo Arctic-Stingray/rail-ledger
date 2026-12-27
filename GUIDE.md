@@ -1,6 +1,6 @@
 # Rail Ledger how-to guide
 
-For Rail Ledger version 3.28. Open the app at https://arctic-stingray.github.io/rail-ledger/
+For Rail Ledger version 3.29. Open the app at https://arctic-stingray.github.io/rail-ledger/
 
 Rail Ledger keeps our model railroad collection, pre-orders, wish list, service records and storage box labels, and saves them to Google Drive so the iPad and Mac stay in step.
 
@@ -36,7 +36,7 @@ Open that address on each device, install it, then sign in inside the installed 
 
 **Finding your way around.** On the Mac and on an iPad held sideways, the menu on the left has ten sections: **Collection**, **Shop check**, **Pre-orders**, **Wish list**, **Service**, **Trains**, **Parts**, **Reports**, **Labels** and **Settings**. On an iPad held upright, a tab bar runs along the bottom, and **☰ More** holds Trains, Parts, Labels and Settings. On an iPhone, the bottom bar shows Collection, Shop check, Pre-orders and Service, and **☰ More** holds the rest. The status chip at the top right shows the sync state and has a **Sync** button.
 
-**Updates install themselves.** The version number shows under the logo in the menu. While the app is open it checks for a new version every minute and when you tap Sync. When one arrives, an **Update available. Tap to reload** bar appears: tap it. You can also check by hand under **Settings ▸ About ▸ Check for updates**.
+**Updates install themselves.** The version number shows under the logo in the menu. While the app is open it checks for a new version every minute and when you tap Sync. When one arrives, an orange **Update available. Tap to reload** box appears at the bottom of the left menu (on an iPhone or an upright iPad, at the bottom left just above the tabs): tap it. You can also check by hand under **Settings ▸ About ▸ Check for updates**.
 
 **If the iPad stays on an old version,** close the Home Screen app fully (swipe it away in the app switcher), open it, and repeat once more. Two close-and-reopen rounds have fixed it every time so far.
 
